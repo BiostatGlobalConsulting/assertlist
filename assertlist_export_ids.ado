@@ -1,4 +1,4 @@
-*! assertlist_export_all_ids version 1.05 - Biostat Global Consulting - 2023-01-29
+*! assertlist_export_all_ids version 1.07 - Biostat Global Consulting - 2026-01-21
 
 * This program can be used after assertlist or assertlist_cleanup to grab the list of IDs
 * that failed all assertions in a spreadsheet and export to single tab.
@@ -18,6 +18,10 @@
 * 2023-01-29	1.05	MK TRimner		Changed noFORMAT to FORMAT. it is more logical. The default now is to not format. 
 *										Added fmtids if using stata version >=15
 * 2024-03-20	1.06	MK trimner		Added code to only keep the _al_* variables
+* 2026-01-21	1.07	MK Trimner		Added code to drop if missing _al_obs_number
+*										Corrected code to provide the correct idlist
+*										Cleaned up formatting to reduce the number of formatting ids
+*										Added exclusion to not include "List of IDs failed assertions" if already created
 *******************************************************************************
 *
 * Contact Dale Rhoda (Dale.Rhoda@biostatglobal.com) with comments & suggestions.
@@ -57,6 +61,7 @@ program define assertlist_export_ids
 		}
 		else {
 
+			preserve
 			* Now lets create a single dataset with the cards that need reviewed
 			capture import excel using "`excel'.xlsx", describe
 			local f `=r(N_worksheet)'
@@ -72,7 +77,7 @@ program define assertlist_export_ids
 				* Capture the sheet name			
 				local sheet `=r(worksheet_`b')'
 				
-				if "`sheet'" != "Assertlist_Summary" {
+				if !inlist("`sheet'","Assertlist_Summary", "List of IDs failed assertions") {
 					
 					local ++sheetcount
 					
@@ -104,9 +109,16 @@ program define assertlist_export_ids
 					}
 					keep `keepvars'
 					
+					/* Create the list of idlist variables
+					preserve
+					drop _al_*
+					local varlist `r(varlist)'
+					noi di "`varlist'"
+					restore*/
+					
 					* Drop any that do not start with _al*
 					* The fix tab may have vars before the tag varaible
-					keep _al_*
+					*keep _al_*
 						
 					tempfile data
 					save `data', replace
@@ -114,6 +126,7 @@ program define assertlist_export_ids
 					capture confirm file "`data'" 
 					if _rc == 0 {
 						use "`data'", clear
+						drop if missing(_al_obs_number)
 									
 						* Create an idlist from the variables
 						local idlist
@@ -135,10 +148,10 @@ program define assertlist_export_ids
 							duplicates drop
 							save `assertion_ids_for_review', replace
 						}
-					}
+					} // end loop if file `data' does not exist
 					
-				}
-			}
+				} // end loop through if statement if sheet is not Assertlist_Summary or List of IDs failed assertions
+			} // end loop through all the different sheets
 		
 			noi di as text "Create one dataset..."
 			* replace tag value
@@ -162,8 +175,8 @@ program define assertlist_export_ids
 					local wc = wordcount("`w'")
 					forvalues n = 1/`wc' {
 						local uniquelist `uniquelist' `=word("`w'",`n')'
-					}
-				}
+					} // end loop through 1 - wourdcount of `w'
+				} // end loop through local list
 				local list2 : list uniq uniquelist
 				replace _al_idlist = `"`list2'"' if _al_obs_number == `i'
 				local orderlist `orderlist' `uniquelist'
@@ -180,11 +193,10 @@ program define assertlist_export_ids
 							local list2 : list uniq uniquelist
 							replace `v' = `"`list2'"' if _al_obs_number == `i'
 
-						}
-					}
-				}
-				
-			}
+						} // end loop through local list
+					} // end if != _al_obs_number
+				} // end loop through local list2
+			} // end loop through local id
 			
 			local order2 : list uniq orderlist
 			local order2 =subinstr("`order2'","_al_obs_number","",.)
@@ -205,6 +217,8 @@ program define assertlist_export_ids
 				replace _al_number_assertions_failed = _al_number_assertions_failed + 1 if !missing(`v')
 			}
 			
+			
+			
 			order _al_idlist 
 			order _al_number_assertions_failed, before(_al_assertion_details1)
 			sort _al_obs_number _al_idlist `idlist'
@@ -212,7 +226,7 @@ program define assertlist_export_ids
 			save `assertion_ids_for_review', replace
 
 			export excel using "`excel'.xlsx", firstrow (var) sheet("List of IDs failed assertions", replace) nolabel
-		
+	
 			*******************************************************************************
 			* If the Spreadsheet thas run through assertlist_cleanup 
 			* tidy up the variable names
@@ -241,7 +255,7 @@ program define assertlist_export_ids
 					local m`i'=min(`uselength',`maxlength')
 					drop ``v'_l'
 					local ++i
-				}
+				} // end loop through varlist *
 				
 				* Now format the excel
 				mata: b = xl()
@@ -269,14 +283,11 @@ program define assertlist_export_ids
 						mata format_width_`m`i'' = b.add_fmtid()
 						mata: b.fmtid_set_text_wrap(format_width_`m`i'', "on")
 						mata: b.fmtid_set_column_width(format_width_`m`i'',`i',`i', `m`i'')
-						mata: b.set_fmtid(2,`i',format_width_`m`i'')
-					}
-					
-					mata assertlist_all_others = b.add_fmtid()
-					mata: b.fmtid_set_text_wrap(assertlist_all_others, "on")
-					mata: b.set_fmtid((3,`row'),(1,`col'),assertlist_all_others)
+						mata: b.fmtid_set_horizontal_align(format_width_`m`i'', "left")
 
-				}
+						mata: b.set_fmtid((2,`row'),`i',format_width_`m`i'')
+					}
+				} // end version formatting for 15
 				if $FORMATTING_VERSION == 14 {
 				
 					forvalues i = 1/`col' {
@@ -288,11 +299,13 @@ program define assertlist_export_ids
 					mata: b.set_fill_pattern(1,(1,`col'),"solid","lightgray")
 					mata: b.set_font_bold(1,(1,`col'),"on")
 					mata: b.set_horizontal_align(1,(1,`col'),"left")
-				}
+				} // end version formatting for 14
 				mata b.close_book()	
-			}
-		}
-	}
+			} // end formatting loop
+			restore
+		} // end if statement if the file provided does exist
+		
+	} // end qui loop
 end
 
 ********************************************************************************
@@ -334,8 +347,7 @@ program define assertlist_export_ids_clean_up
 		foreach v of varlist* {
 								
 			mata: st_local("xlcolname", invtokens(numtobase26(`n')))
-			if "`format'" != "" putexcel `xlcolname'1 = "``v''", txtwrap bold left fpattern("solid", "lightgray")
-			else 	putexcel `xlcolname'1 = "``v''"
+			putexcel `xlcolname'1 = "``v''"
 			local ++n
 		}
 	}
