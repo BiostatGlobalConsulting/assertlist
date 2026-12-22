@@ -1,4 +1,4 @@
-*! assertlist_replace version 1.07 - Biostat Global Consulting - 2024-03-28
+*! assertlist_replace version 1.08 - Biostat Global Consulting - 2026-12-22
 * This program can be used after assertlist and assertlist_cleanup to pull the 
 * replace statements from the Excel file and put them in a .do file.
 
@@ -25,6 +25,7 @@
 *										- Formatted columns in replace spreadsheet
 *										to show replace commands
 *										-Corrected split up of comments to remove duplicate first and last word
+* 2019-04-17			MK Trimner		Set global with Stata version and used fmtids for formatting when v15
 * 2019-04-17	1.03	MK Trimner		- Added some clean up steps: 
 * 2019-05-01							delete the fix file at the end of program
 *										capture postclose mkt before setting up postfile in case of error
@@ -33,6 +34,7 @@
 *										Removed additional code that was not needed due to this change
 * 2020-03-20	1.04	MK Trimner		Cleaned up comments
 * 2020-04-09	1.05	MK Trimner		Added code to drop the new LIST option from assertlist so it is not included in IDLIST
+* 2020-08-13			MK Trimner		Changed the check for fix tabs to look for sheet names that end in _fix
 * 2020-09-14	1.06	MK Trimner		Added code to allow for user to set value to missing using !MISSING!
 *										This involved multiple changes throughout the program
 *										Removed extra spaces in syntax written to .do file
@@ -40,6 +42,28 @@
 *										Cleaned up code to remove extra spaces
 * 2024-03-28	1.07	MK Trimner		Updated to align with changes made to assertlist
 * 										Put out to do file any rows without identifiers that will be ignored
+*										Rename Observation Number in Dataset back to _al_obs_number
+*										Drop rows where every column is blank
+*										Allow corrections on rows added by the user if they have an ID and a variable name
+*										Comment out corrections that are missing an ID or variable name and
+*										add a count of them to the top of the .do file when there are conflicts
+* 2026-12-22			Claude			Change log only, no change to the code. The entries listed here were
+*										written by Claude from the Git history. The edits they describe were made
+*										by MK Trimner on the dates shown:
+*										2019-04-17: the entry with no version number
+*										2020-08-13: the entry with no version number
+*										1.07 (2024-03-28): the last 5 lines
+* 2026-12-22	1.08	Claude for D Rhoda	Requires Stata 16 or later
+*										IDs and corrected values are written without rounding
+*										String IDs such as 0003 stay strings
+*										Corrections are no longer lost if the last FIX sheet has none
+*										Assertions that contain quotation marks no longer cause an error
+*										If IDLIST was not specified, the row number (_n) identifies the row
+*										Uses a tempfile instead of fix.dta in the current folder
+*										Data in memory is preserved
+*										A LIST name that begins an ID name, such as hh and hhid, no longer causes an error
+*										A correction with no variable name no longer stops the other corrections in its row
+*										If a row added by the user has no value type, it is looked up in DATASET1
 *******************************************************************************
 *
 * Contact Dale Rhoda (Dale.Rhoda@biostatglobal.com) with comments & suggestions.
@@ -47,13 +71,13 @@
 capture program drop assertlist_replace
 program define assertlist_replace
 
+	version 16
 	syntax  , EXCEL(string asis) [DOfile(string asis) DATE(string asis) ///
 								REVIEWER(string asis) COMMENTS(string asis) ///
 								DATASET1(string asis) DATASET2(string asis)]
 								
-	* Grab the version of stata to be used for formatting
-	if c(stata_version) < 15 global FORMATTING_VERSION 14
-	else global FORMATTING_VERSION 15
+	* Put the user's data back in memory when the program ends
+	preserve
 	
 	noi di as text "Confirming excel file exists..."
 	
@@ -95,8 +119,8 @@ program define assertlist_replace
 				
 		* Open post file 
 		capture postclose mkt
-		capture erase fix
-		postfile mkt str100(sheet) float(sheetnum row varnum) str1000(tif trif assertion tag replacement varname comment corrections) using fix, replace
+		tempfile fix
+		postfile mkt str100(sheet) float(sheetnum row varnum) str1000(tif trif assertion tag replacement varname comment corrections) using "`fix'", replace
 
 		* Go through each of the sheets to determine if they are fix
 		local cleanup 0
@@ -120,32 +144,31 @@ program define assertlist_replace
 					}
 				}						
 				* Cleanup so we are only looking at the relevant information
-				if `cleanup' == 1 assertlist_replace_cleanup, sheet(`sheet') sheetnum(`b') excel(`excel')
+				if `cleanup' == 1 assertlist_replace_cleanup, sheet(`sheet') sheetnum(`b') excel(`excel') dataset1(`dataset1')
 			}
 		}
 		
 		postclose mkt
 		
-		* If there are lines left move on to the next steps
+		* If there are lines left from any sheet move on to the next steps
+		use "`fix'", clear
 		if `cleanup'==1 & `=_N' > 0 {
 			
 			* Identify duplicates and conflicts
-			assertlist_replace_conflict
+			assertlist_replace_conflict, fixdata(`fix')
 				
 			* Open .DO file and add opening comments
 			assertlist_replace_open, excel(`excel') dofile(`dofile') comments(`comments') ///
 				date(`date') reviewer(`reviewer') dataset1(`dataset1') dataset2(`dataset2')
 		
 			* Put the replace statements in .DO file
-			assertlist_replace_commands, num(`c')
+			assertlist_replace_commands, num(`c') fixdata(`fix')
 			
 			* Add final save to .DO file
 			file write replacement "save, replace" _n
 			file close replacement
 		}
 		else noi di as error "No corrected values provided in spreadsheet."
-		
-		capture erase fix.dta
 	}
 	
 end
@@ -158,7 +181,7 @@ end
 capture program drop assertlist_replace_cleanup
 program assertlist_replace_cleanup
 
-	syntax , SHEET(string asis)	SHEETNUM(string asis) EXCEL(string asis)
+	syntax , SHEET(string asis)	SHEETNUM(string asis) EXCEL(string asis) [DATASET1(string asis)]
 
 	noi di as text "Adding `sheet' to full dataset..."
 
@@ -216,15 +239,21 @@ program assertlist_replace_cleanup
 		
 		* Now drop the LIST option variables so they are not included in IDLIST
 		capture drop `droplist'
+		* These are gone now. Clear the list so it is not dropped again below, when a name
+		* such as hh could be read as an abbreviation of an ID such as hhid
+		local droplist
 		
 		* Create a local to grab the id variables
 		local idlist
 		foreach v of varlist * {
 			if strpos("`v'","_al_") == 0 local idlist `idlist' `v' 
 		}
+		* If assertlist was run without IDLIST, the row number identifies the row
+		if "`idlist'" == "" local idlist _al_obs_number
 		
-		* Try to destring the idlist and other numeric variables
-		foreach v in _al_check_sequence _al_num_var_checked `idlist' {
+		* Try to destring the numeric variables
+		* IDs keep the type they have in the sheet, so string IDs such as 0003 stay strings
+		foreach v in _al_check_sequence _al_num_var_checked {
 			destring `v', replace
 		}
 		
@@ -308,6 +337,28 @@ program assertlist_replace_cleanup
 				
 		drop have_corrected_value no_id no_var
 		
+		* If a row added by the user has no value type, look it up in DATASET1. Without the type,
+		* a correction to a string variable would be written without quotation marks.
+		* If the type cannot be found there, it stays blank
+		if "`dataset1'" != "" {
+			tempname lookup
+			frame create `lookup'
+			capture frame `lookup': use in 1 using "`dataset1'.dta"
+			forvalues i = 1/`c' {
+				forvalues n = 1/`=_N' {
+					if missing(_al_var_type_`i'[`n']) & !missing(_al_correct_var_`i'[`n']) {
+						local varname `=_al_var_`i'[`n']'
+						local vartype
+						frame `lookup' {
+							capture local vartype : type `varname'
+						}
+						replace _al_var_type_`i' = "`vartype'" in `n'
+					}
+				}
+			}
+			frame drop `lookup'
+		}
+		
 		* Run subprogram to populate replace statements in dataset and excel file
 		assertlist_pop_replace_statement, idlist(`idlist') //sheet(`sheet') excel(`excel') 
 	
@@ -334,7 +385,10 @@ program assertlist_replace_cleanup
 			foreach id in `idlist' {
 				if "`=substr("`:type `id''",1,3)'"=="str" ///
 					replace tif = tif + " " + "`id'" + " " + "--" + strtrim(`id'[`i']) + "--" in `i'
-				else replace tif = tif + " " + "`id'" + " " + string(`id'[`i'])	in `i'
+				else {
+					assertlist_replace_exact `id'[`i']
+					replace tif = tif + " " + "`id'" + " " + "`exact'" in `i'
+				}
 			}
 				
 			* add a . if string value and missing
@@ -344,11 +398,19 @@ program assertlist_replace_cleanup
 			forvalues n = 1/`=_al_num_var_checked[`i']' {
 				local tifvar `=_al_var_`n'[`i']' 
 				local tifvarval `=_al_correct_var_`n'[`i']'
+				
+				* status is for the whole row. If another variable in the row has no name,
+				* that must not stop the correction for this variable
+				local st = status[`i']
+				if inlist(`st',4,5) & _al_var_`n'[`i'] != "<ADD VAR NAME HERE>" {
+					if `st' == 5 local st 3
+					else local st = cond(missing(_al_check_sequence[`i']),2,1)
+				}
 
 				if `"`=_al_replace_var_`n'[`i']'"' != "" ///
 					post mkt (`"`sheet'"') (`sheetnum') (`i') (`n') (`"`tifvar' `=tif[`i']'"') ///
 					(`"`tifvar' `tifvarval' `=tif[`i']'"') (`"`=_al_assertion_syntax[`i']'"') ///
-					(`"`=_al_tag[`i']'"') (`"`=_al_replace_var_`n'[`i']'"') (`"`=_al_var_`n'[`i']'"') (`"`: label status `=status[`i']''"')	((`"`: label make_corrections `=make_corrections[`i']''"'))
+					(`"`=_al_tag[`i']'"') (`"`=_al_replace_var_`n'[`i']'"') (`"`=_al_var_`n'[`i']'"') (`"`: label status `st''"')	((`"`: label make_corrections `=inlist(`st',1,2)''"'))
 			}
 		}
 	}
@@ -372,7 +434,12 @@ program assertlist_pop_replace_statement
 		forvalues i = 1/`=_N' {
 			foreach id in `idlist' {
 				if "`=substr("`:type `id''",1,3)'"=="str" replace idlist = idlist + " " + "`id'" + " == " + `"""' + `id'[`i'] + `"""' + " &" in `i'
-				else replace idlist = idlist + " " + "`id'" + " == " + string(`id'[`i']) + " &" in `i'
+				else {
+					assertlist_replace_exact `id'[`i']
+					local idname `id'
+					if "`id'" == "_al_obs_number" local idname _n
+					replace idlist = idlist + " " + "`idname'" + " == " + "`exact'" + " &" in `i'
+				}
 			}
 			replace idlist = substr(idlist[`i'],1,length(idlist[`i'])-1) in `i'
 
@@ -404,14 +471,16 @@ program assertlist_pop_replace_statement
 					
 					* Variable being replace is String but Corrected Variable is Numeric
 					if "`=substr(_al_var_type_`i'[`n'],1,3)'"=="str" & "`=substr("`: type _al_correct_var_`i''",1,3)'"!="str" {
+						assertlist_replace_exact _al_correct_var_`i'[`n']
 						replace _al_replace_var_`i' = "replace `=_al_var_`i'[`n']' = " ///
-						+ `"""' + string(`=_al_correct_var_`i'[`n']') + `"""' + " " in `n'  
+						+ `"""' + "`exact'" + `"""' + " " in `n'  
 					}
 					
 					* Variable being replaced and Corrected Variable are both Numeric
 					if "`=substr(_al_var_type_`i'[`n'],1,3)'"!="str" & "`=substr("`: type _al_correct_var_`i''",1,3)'"!="str" { 
+						assertlist_replace_exact _al_correct_var_`i'[`n']
 						replace _al_replace_var_`i' = "replace `=_al_var_`i'[`n']' = " ///
-						+ string(`=_al_correct_var_`i'[`n']') + " " in `n'  
+						+ "`exact'" + " " in `n'  
 					}
 					
 					* Variable being replaced is Numeric but Corrected Variable is String
@@ -431,17 +500,39 @@ end
 
 ********************************************************************************
 ********************************************************************************
+******					Write a number without rounding					   *****
+********************************************************************************
+********************************************************************************
+* Puts the number in local `exact' in the calling program, using the shortest
+* format that gives back the same value. string() alone rounds at 8 digits.
+capture program drop assertlist_replace_exact
+program assertlist_replace_exact
+
+	tempname x
+	scalar `x' = `0'
+	foreach f in %9.0g %16.0g %21.0g {
+		local exact = string(`x', "`f'")
+		if real("`exact'") == `x' continue, break
+	}
+	c_local exact `exact'
+
+end
+
+********************************************************************************
+********************************************************************************
 ******					Identify conflicting replace statement	 		  *****
 ********************************************************************************
 ********************************************************************************
 capture program drop assertlist_replace_conflict
 program define assertlist_replace_conflict
 
+	syntax , FIXDATA(string asis)
+
 	noi di as text "Identifying conflicting and duplicate values..."
 
 	qui  {
 		* Bring in the `fix' dataset created in post file
-		use "fix", clear
+		use "`fixdata'", clear
 		compress
 		
 		* Create count of each `if clause' and replace statement
@@ -462,7 +553,7 @@ program define assertlist_replace_conflict
 			replace comment = "* Duplicate: Replace statement shows up `=tifn[`i']' times in file." if duplicate==1  in `i'
 			replace comment = "* Conflict: Replace statement shows up `=tifn[`i']' times, with 2+ replacement values." if conflict==1 	  in `i'
 		}
-		save "fix", replace		
+		save "`fixdata'", replace		
 	}	
 end
 
@@ -506,6 +597,14 @@ syntax , EXCEL(string asis) [ DOfile(string asis) COMMENTS(string asis) ///
 		if "`reviewer'"!=""						file write replacement "* By: `reviewer'" _n
 		
 		file write replacement " " _n
+		
+		* Warn if any statement finds its row by row number
+		count if strpos(replacement, " _n == ") > 0
+		if r(N) > 0 {
+			file write replacement "* NOTE: Statements with _n find the row by its number, because IDLIST was not specified." _n
+			file write replacement "* The dataset opened below must have the same rows in the same order as when assertlist ran." _n
+			file write replacement " " _n
+		}
 		
 		* Now add code to open a dataset and save as new name if provided
 		file write replacement "* Open original Dataset provided:" _n
@@ -580,7 +679,7 @@ end
 capture program drop assertlist_replace_commands
 program assertlist_replace_commands
 
-	syntax , NUM(string asis)
+	syntax , NUM(string asis) FIXDATA(string asis)
 
 	noi di as text "Put replace statement in .DO file..."
 
@@ -631,7 +730,7 @@ program assertlist_replace_commands
 				qui count 
 				if `=r(N)' > 0 {
 					if !missing(assertion) file write replacement "* Replacements made because:" _n
-					if !missing(assertion) file write replacement "* Failed assertion: `=assertion[1]' `tag'  " _n
+					if !missing(assertion) file write replacement `"* Failed assertion: `=assertion[1]' `tag'  "' _n
 									
 					forvalues i = 1/`=_N' {
 						if "`=comment[`i']'"!="" file write replacement `"`=comment[`i']'"' _n
@@ -649,7 +748,7 @@ program assertlist_replace_commands
 
 		* Now write out all the conflicts
 		if `num'>=1 {
-			use "fix", clear
+			use "`fixdata'", clear
 			keep if conflict==1
 			file write replacement "********************************************************************************" _n
 			file write replacement "********************************************************************************" _n

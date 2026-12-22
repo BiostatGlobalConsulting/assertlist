@@ -23,6 +23,7 @@
 		  {it:{help assertlist##idlist:IDlist}}(varlist) 
 		  {it:{help assertlist##checklist:CHECKlist}}(varlist)
 		  {it:{help assertlist##format:FORMAT}}
+		  {it:{help assertlist##simplify:SIMPLIFY}}
  ] {p_end}
 
 {synoptline}
@@ -57,6 +58,8 @@
 	   columns in the spreadsheet to facilitate fixing unexpected values.
 	   {p_end}
 	   
+{pstd} {cmd:assertlist} requires Stata 16 or later. {p_end}
+
 {hline}
 
 {title:Required Input} 
@@ -67,6 +70,37 @@
 	   displayed on the screen (default) or sent to an
 	   {help assertlist##excel:EXCEL} spreadsheet. 
 	   {p_end}
+
+{marker missing}
+{pmore} {bf:Missing values count as TRUE.} If {bf:exp} itself is missing for a row, that row passes, 
+as it does with Stata's {help assert} command. This matters when {bf:exp} is a variable or a calculation. 
+For example, {cmd:assertlist consent} passes every row where {it:consent} is 1 or missing 
+and lists only the rows where it is 0. {p_end}
+
+{pmore} To list rows with missing values, write a comparison or test for missing values directly: 
+{cmd:assertlist consent == 1} lists rows where {it:consent} is 0 or missing, and 
+{cmd:assertlist !missing(consent)} lists only rows where it is missing. {p_end}
+
+{pmore} In a comparison, Stata treats a missing value as larger than any number, so 
+{cmd:assertlist age < 5} lists rows where {it:age} is missing and {cmd:assertlist age > 5} does not. {p_end}
+
+{pmore} If {bf:exp} is text, or a number other than 0, 1 or missing in any row it covers, {cmd:assertlist} stops 
+with return code 99 and writes nothing. (Here it differs from {cmd:assert}, which treats every number except 0 as TRUE.) {p_end}
+
+{marker practice}
+{pmore} {bf:Good practice: assert a condition, and say what should happen to missing values.} {p_end}
+
+{pmore2} 1. Assert a condition, not just a variable. Write {cmd:assertlist consent == 1}, not {cmd:assertlist consent}. 
+The condition shows the reader what you expect, and it works however the variable is coded. {p_end}
+
+{pmore2} 2. If a variable in the assertion can be missing, treat missing values explicitly. 
+To list rows where {it:age} is missing, write {cmd:assertlist age > 5 & !missing(age)}. 
+To leave those rows out of the check, write {cmd:assertlist age > 5 if !missing(age)}. {p_end}
+
+{pmore2} 3. Do the same if the assertion uses a function, a calculation or other code that could give a missing value, 
+even if the variables themselves are not missing. For example, {it:weight / height} is missing where {it:height} is 0, so 
+{cmd:assertlist weight / height > 2} passes that row. To list it, write 
+{cmd:assertlist weight / height > 2 & !missing(weight / height)}. {p_end}
 
 {title:Optional Input} 
 	   	   
@@ -80,6 +114,8 @@
 		{help assertlist##idlist:IDlist} and {help assertlist##checklist:CHECKlist}
 		options.
 		{p_end}
+
+{pmore} {bf:KEEP}(varlist) is accepted as another name for {bf:LIST}. {p_end}
 
 {pmore} {bf:NOTE: If {help assertlist##list:LIST}, {help assertlist##list:IDLIST} and }
         {bf:{help assertlist##fix:FIX} are not }
@@ -102,6 +138,12 @@
 		the same output file.
 		{p_end}
 
+{pmore} New output cannot be added to a file that has been through {help assertlist_cleanup}. Use a new file, or the 
+        original file if you used the NAME option with {cmd:assertlist_cleanup}. {p_end}
+
+{pmore} Dates are written as text, such as 06/Jan/2025. Times (%tc) are written as 15/Mar/2026 15:30:00. Months, quarters and 
+        other dates that do not count days are written in the variable's own format. {p_end}
+
 {pmore} When you specify {bf: EXCEL}, the command will always make an entry in the 
         worksheet named `{help assertlist##assertlist_summary:Assertlist_Summary}' (This is a summary sheet with a 
 		hard-wired name.) 
@@ -120,13 +162,13 @@
 {marker assertlist_summary}
 {pstd} {bf:Assertlist_Summary} - Summary sheet that contains the following information for each assertion: {p_end}
 
-{pmore2} 1. {bf:_al_sequence_number}:	{it: Sequential counter for assertions whose output was directed to this {cmd:EXCEL} file.} {p_end}
-{pmore2} 2. {bf:_al_assertion_that_failed} {it: Contains {cmd:exp} syntax.} {p_end}
+{pmore2} 1. {bf:_al_check_sequence}:	{it: Sequential counter for assertions whose output was directed to this {cmd:EXCEL} file.} {p_end}
+{pmore2} 2. {bf:_al_assertion_syntax}: {it: Contains {cmd:exp} syntax.} {p_end}
 {pmore2} 3. {bf:_al_tag}:		{it:String provided in {help assertlist##tag:TAG}, if any.} {p_end}
 {pmore2} 4. {bf:_al_total}: 		{it: Total number of observations {cmd:exp} was evaluated on.  (Depends on [if] and [in].)} {p_end}
-{pmore2} 5. {bf:_al_number_passed}:	{it: Number of observations for which {cmd:exp} was TRUE.} {p_end}
+{pmore2} 5. {bf:_al_number_passed}:	{it: Number of observations for which {cmd:exp} was TRUE or missing.} {p_end}
 {pmore2} 6. {bf:_al_number_failed}:	{it: Number of observations for which {cmd:exp} was FALSE.} {p_end}
-{pmore2} 7. {bf:_al_note}		{it: Note regarding results.} {p_end}
+{pmore2} 7. {bf:_al_note1}:		{it: Note regarding results.} {p_end}
 {pmore2} 8. {bf:_al_sheet}		{it: Name of excel {help assertlist##sheet:SHEET} with results from assertion, if any.} {p_end}
 {pmore2} 9. {bf:_al_idlist}		{it: Variables provided in {help assertlist##idlist:IDlist}, if any.} {p_end}
 {pmore2} 10. {bf:_al_list}		{it: Variables provided in {help assertlist##list:LIST}, if any.} {p_end}
@@ -138,27 +180,31 @@
 
 {pmore} {bf:SHEET} is only an option when {help assertlist##excel:EXCEL} is specified.
 		It must be a valid Excel sheet name and it CANNOT be 
-		Assertlist_Summary. If {help assertlist##excel:EXCEL} option is specified and {bf:SHEET} is not provided, 
-		the sheet will be the {bf:{_al_sequence_number}} or {bf:{_al_sequence_number}_fix} when the {help assertlist##fix:FIX} option is specified.
+		Assertlist_Summary, in upper or lower case. If {help assertlist##excel:EXCEL} option is specified and {bf:SHEET} is not provided, 
+		the sheet will be the sequence number, such as {bf:3}, or {bf:3_fix} when the {help assertlist##fix:FIX} option is specified.
 		{p_end}
 
-{pmore} If the {bf:sheet} already exists, the new output is appended to the existing sheet.{p_end}
+{pmore} If the {bf:sheet} already exists, the new output is appended to the existing sheet. Excel ignores upper and lower case in sheet names, so {it:Check} and {it:check} are the same
+sheet.{p_end}
 
 {pmore} {bf:Note: Do not include the string {it:"_fix"} at the end of any SHEET names as the program uses this to run certain steps.} {p_end}
 
-{pmore} {bf:Note: If the {help assertlist##fix:FIX} option is specified, the SHEET can only have 1 set of {help assertlist##idlist:IDlist} and {help assertlist##list:LIST} variables.}
+{pmore}
+{bf:Note: A SHEET can only have 1 set of {help assertlist##idlist:IDlist} variables. }
+	{bf:If the {help assertlist##fix:FIX} option is specified, it can also only have 1 set of {help assertlist##list:LIST} variables.}
 	{bf:If the user would like to complete an assertion with a different combination of {help assertlist##idlist:IDlist} and {help assertlist##list:LIST} variables}
 	{bf:they will need to create a new SHEET.} {p_end}
 
 {pmore} If the {help assertlist##fix:FIX} option is not specified, 
         {bf:SHEET} will be populated with the following: {p_end}
-{pmore2} 1. {bf:_al_sequence_number}:	{it: Sequential counter for assertions whose output was directed to this {cmd:EXCEL} file.} {p_end}
-{pmore2} 2. {bf:IDlist variables}: 	{it:One column for each of the variables in {help assertlist##idlist:IDlist}}. {p_end}
-{pmore2} 3. {bf:_al_assertion_that_failed} {it: Contains {cmd:exp} syntax.} {p_end}
-{pmore2} 4. {bf:_al_tag}:		{it:String provided in {help assertlist##tag:TAG}, if any.} {p_end}
-{pmore2} 5. {bf:var list}: 		{it:Variables provided in {help assertlist##list:LIST} option for all assertions on specified {help assertlist##sheet:SHEET}}. {p_end}
+{pmore2} 1. {bf:_al_check_sequence}:	{it: Sequential counter for assertions whose output was directed to this {cmd:EXCEL} file.} {p_end}
+{pmore2} 2. {bf:_al_obs_number}:	{it: Row number in the dataset.} {p_end}
+{pmore2} 3. {bf:IDlist variables}: 	{it:One column for each of the variables in {help assertlist##idlist:IDlist}}. {p_end}
+{pmore2} 4. {bf:_al_assertion_syntax}: {it: Contains {cmd:exp} syntax.} {p_end}
+{pmore2} 5. {bf:_al_tag}:		{it:String provided in {help assertlist##tag:TAG}, if any.} {p_end}
+{pmore2} 6. {bf:var list}: 		{it:Variables provided in {help assertlist##list:LIST} option for all assertions on specified {help assertlist##sheet:SHEET}}. {p_end}
 
-{pmore} {bf:Note: If {help assertlist##fix:IDLIST} is not provided, assertlist sets IDLIST to row number.} {p_end}
+{pmore} {bf:Note: If {help assertlist##idlist:IDLIST} is not provided, only the row number identifies each row.} {p_end}
 
 {marker tag}
 {pstd} {bf:TAG} - user-specified string to list with the output (Often a short 
@@ -179,13 +225,14 @@
 		{p_end}
 
 {pmore} When the user specifies the FIX option, the program will add these columns to the output: {p_end}
-{pmore2} 1. {bf:_al_sequence_number}:	{it: Sequential counter for assertions whose output was directed to this {cmd:EXCEL} file.} {p_end}
+{pmore2} 1. {bf:_al_check_sequence}:	{it: Sequential counter for assertions whose output was directed to this {cmd:EXCEL} file.} {p_end}
 {pmore2} 2. {bf:_al_num_var_checked}:	{it:Number of variables in the {help assertlist##checklist:CHECKlist}.} {p_end}
-{pmore2} 3. {bf:IDlist variables}: 	{it:One column for each of the variables in {help assertlist##idlist:IDlist}}. {p_end}
-{pmore2} 4. {bf:_al_assertion_that_failed} {it: Contains {cmd:exp} syntax.} {p_end}
-{pmore2} 5. {bf:_al_tag}:		{it:String provided in {help assertlist##tag:TAG}, if any.} {p_end}
-{pmore2} 6. {bf:LIST variables}:	{it: One column for each of the variables in {help assertlist##list:LIST}}.{p_end}
-{pmore2} 7. {bf:for each variable in {help assertlist##checklist:CHECKlist}:} {p_end}
+{pmore2} 3. {bf:_al_obs_number}:	{it: Row number in the dataset.} {p_end}
+{pmore2} 4. {bf:IDlist variables}: 	{it:One column for each of the variables in {help assertlist##idlist:IDlist}}. {p_end}
+{pmore2} 5. {bf:_al_assertion_syntax}: {it: Contains {cmd:exp} syntax.} {p_end}
+{pmore2} 6. {bf:_al_tag}:		{it:String provided in {help assertlist##tag:TAG}, if any.} {p_end}
+{pmore2} 7. {bf:LIST variables}:	{it: One column for each of the variables in {help assertlist##list:LIST}}.{p_end}
+{pmore2} 8. {bf:for each variable in {help assertlist##checklist:CHECKlist}:} {p_end}
 {pmore3} a. {bf:_al_var_#}:		{it:Variable name} {p_end}
 {pmore3} b. {bf:_al_var_type_#}:	{it:Variable type} {p_end}
 {pmore3} c. {bf:_al_original_var_#}:	{it:Original variable value} {p_end}
@@ -193,17 +240,25 @@
             {it: populated later by the data manager, with a correct value that }
 			{it: should update the dataset's current errant value.} {p_end}
 
-{pmore} {bf:Note: If the data manager fills in a correct value and the {cmd:assertlist_replace} program is ran, the replace syntax is placed into a .do file for data cleaning purposes.} (See {help assertlist_replace}.) {p_end}
+{pmore} {bf:Note: If the data manager fills in a correct value and the {cmd:assertlist_replace} program is run, the replace syntax is placed into a .do file for data cleaning purposes.} (See
+{help assertlist_replace}.) {p_end}
 {marker idlist}
 {pstd} {bf:IDlist} - List of variables that uniquely identify each observation. 
         These variables will be included in the replace syntax for corrections. 
 		{p_end}
 
-{pmore} {bf:IDlist} can be populated for any assertions. If {bf:IDLIST} is not specified, {cmd:assertlist} will set this option to the line number in dataset.{p_end}
+{pmore} {bf:IDlist} can be populated for any assertions. The row number, {bf:_al_obs_number}, is always written too, and is the only identifier if {bf:IDLIST} is not specified.{p_end}
+
+{pmore} {bf:IDlist cannot include a variable with a date or time format}, such as %td or %tc. {cmd:assertlist} stops with 
+return code 99 and writes nothing. Dates are written to Excel as text, so {help assertlist_replace} could not use them to find the row. 
+If you need a date to identify rows, make a copy without the format and use the copy: {cmd:gen double id_dob = dob}. 
+Dates are allowed in {bf:LIST} and {bf:CHECKlist}. {p_end}
+
+{pmore} {cmd:assertlist} shows a warning if the variables in {bf:IDlist} do not uniquely identify each row, and then continues. {p_end}
 
 {pmore} {bf:Note: It is best practice to use the same set of IDs across all assertions within the same excel file.}
-	{bf: Be sure that ID variable or variables uniquely identify each row. If you do not have a unique ID, you can create one prior to running this program. } 
- 
+	{bf: Be sure that ID variable or variables uniquely identify each row. If you do not have a unique ID, you can create one prior to running this program. } {p_end}
+
 {marker checklist}
 {pstd} {bf:CHECKlist} - List of variables used in {cmd:exp} that you may wish to correct later.  
         Every variable listed here will receive extra columns in the spreadsheet to facilitate corrections.{p_end}
@@ -230,6 +285,13 @@ This enables the user to run Stata faster and avoid potential Excel formatting e
 {pmore2} {bf:NOTE: If a SHEET is formatted during a prior {help assertlist} run this formatting will not be undone.}
 {bf:The same is true if a later run sends output to the same SHEET and specifies {it:format}, assertlist will {it:ADD} formatting to that sheet.} {p_end}
 
+{marker simplify}
+{pstd} {bf:SIMPLIFY} - Hides four columns of the {bf:Assertlist_Summary} sheet, so it is easier to read: 
+_al_note1, _al_idlist, _al_list and _al_checklist. {p_end}
+
+{pmore} {bf:SIMPLIFY} has an effect only when {help assertlist##format:FORMAT} is also specified. 
+The columns are hidden, not deleted. To see them, unhide the columns in Excel. {p_end}
+
 {hline}
 
 {pstd} Note that {cmd:assertlist} may fail due to: {p_end}
@@ -237,16 +299,13 @@ This enables the user to run Stata faster and avoid potential Excel formatting e
             {help assertlist##idlist:IDlist} or 
 			{help assertlist##checklist:CHECKlist} options do not exist 
 			in current dataset or the varnames are variables generated by 
-			the {cmd:assertlist} program.{p_end}
+			the {cmd:assertlist} program. The dataset cannot contain a variable named _al_obs_number.{p_end}
 {pmore2} 2. {help assertlist##exp:exp} is nonsensical and cannot be 
-            evaluated or does not resolve to only TRUE or FALSE. {p_end}
+            evaluated or does not resolve to only TRUE, FALSE or missing. {p_end}
 {pmore2} 3. {help assertlist##fix:FIX} option specified but 
-            {help assertlist##excel:EXCEL}, 
-			{help assertlist##sheet:SHEET}, 
-			{help assertlist##idlist:IDlist} and/or 
+            {help assertlist##excel:EXCEL} and/or 
 			{help assertlist##checklist:CHECKlist} are not provided. {p_end}
-{pmore2} 4. {help assertlist##excel:EXCEL} option specified but 
-            {help assertlist##sheet:SHEET} is not provided. {p_end}
+{pmore2} 4. {help assertlist##excel:EXCEL} is a file that has been through {help assertlist_cleanup}. {p_end}
 {pmore2} 5. User specifies a {help assertlist##sheet:SHEET} named 
             "Assertlist_Summary". {p_end}
 
@@ -262,7 +321,8 @@ Biostat Global Consulting created three additional companion programs to be ran 
 {pstd} {help assertlist_export_ids} - Provides a high level overview of results by creating a new excel tab within the assertion spreadsheet. 
 				  This tab has a single row for each ID that fail 1 or more assertions with columns showing which assertions they failed. {p_end}
 {pmore3}{bf: NOTE:To be run after {cmd:assertlist}/{cmd:assertlist_cleanup}}. {p_end}
-{pstd} {help assertlist_replace} - Pulls all populated corrected variable values from fix worksheets within an assertlist spreadsheet and puts them in a .do file as replace statements. {p_end}
+{pstd} {help assertlist_replace} - Pulls all populated corrected variable values from fix worksheets within an assertlist spreadsheet and puts them in a .do file as replace statements.
+{p_end}
 {pmore3}{bf: NOTE:To be run after {cmd:assertlist}/{cmd:assertlist_cleanup}}. {p_end}
 
 {title:See Also}
