@@ -26,14 +26,23 @@
 	assert command and provide details around WHICH rows failed the assertion, and HOW. {p_end}
 
 {pstd} {cmd: assertlist_export_ids} provides a high level overview of results by creating a new excel tab within the assertion output spreadsheet.  
-	This tab has a single row for each unique ID(s) provided in {bf:{help assertlist##idlist:IDLIST}} that fail 1 or more assertions with columns showing which assertions they failed. {p_end}
+	This tab has a single row for each dataset row that failed 1 or more assertions, with its row number, the ID variables provided in {bf:{help assertlist##idlist:IDLIST}}, and columns
+showing which assertions it failed. {p_end}
+
+{pstd} If the assertions used different {bf:IDLIST}s, the tab has a column for every ID variable. A cell is blank if that ID was not in the {bf:IDLIST} of any assertion the row failed. All
+assertions in the file should come from one dataset in one row order, because rows are matched by row number. {p_end}
 
 {pstd} {cmd:assertlist_export_ids} can only be used if the {help assertlist##excel:EXCEL} option was specified while running {cmd:assertlist}. 
 	If the output file does not exist, the program will exit immediately.  {p_end}
 
-{pstd} {cmd:assertlist_export_ids} may be ran after {cmd:assertlist} or {cmd:assertlist_cleanup}. {p_end}
+{pstd} {cmd:assertlist_export_ids} may be run after {cmd:assertlist} or {cmd:assertlist_cleanup}. 
+It may be run again on the same file; the tab is replaced. If no assertion failed, it shows a message and makes no tab. {p_end}
+
+{pstd} The dataset in memory is not changed. {p_end}
 	
 	   
+{pstd} {cmd:assertlist_export_ids} requires Stata 16 or later. {p_end}
+
 {hline}
 
 {title:Required Input} 
@@ -53,20 +62,24 @@ This enables the user to run Stata faster and avoid potential Excel formatting e
 {title:Output}
 
 {pmore} Program creates "{bf:List of IDs failed assertions}" tab in provided excel file. 
-	The column names depend on if this program is ran before or after {help assertlist_celanup} {p_end}
+	The column names depend on if this program is run before or after {help assertlist_cleanup} {p_end}
 
 {dlgtab:Column names BEFORE assertlist_cleanup}
 {pmore2} 1. {bf:_al_idlist}:	--->	{it:List of variables used to identify line in {help assertlist} from the {help assertlist##idlist:IDLIST} option} {p_end}
-{pmore2} 2. {bf:_al_number_assertions_failed}:	--->	{it:Total number of assertions line failed} {p_end}
-{pmore2} 3. {bf:for each number of failed assertions in _al_number_assertions_failed:}{p_end}
+{pmore2} 2. {bf:_al_obs_number}:	--->	{it:Row number in the dataset} {p_end}
+{pmore2} 3. {bf:IDLIST variables}:	--->	{it:One column for each ID variable} {p_end}
+{pmore2} 4. {bf:_al_number_assertions_failed}:	--->	{it:Total number of assertions line failed} {p_end}
+{pmore2} 5. {bf:for each number of failed assertions in _al_number_assertions_failed:}{p_end}
 {pmore3} a. {bf:_al_assertion_details#}:	--->	{it:Description of failed assertion} {p_end}
 
 {pmore2} {bf:NOTE: `#' will be 1 up to `_al_number_assertions_failed' for that line}{p_end}
 
 {dlgtab:Column names AFTER assertlist_cleanup}
 {pmore2} 1. {bf:List of Variables Used to Identify Line in Assertion} {p_end}
-{pmore2} 2. {bf:Number of Assertions Line Failed} {p_end}
-{pmore2} 3. {bf:for each number of failed assertions in _al_number_assertions_failed:}{p_end}
+{pmore2} 2. {bf:Observation Number in Dataset} {p_end}
+{pmore2} 3. {bf:IDLIST variables} {p_end}
+{pmore2} 4. {bf:Number of Assertions Line Failed} {p_end}
+{pmore2} 5. {bf:for each number of failed assertions in _al_number_assertions_failed:}{p_end}
 {pmore3} a. {bf:Assertion Tag or Syntax for # Failed Assertion} {p_end}
 
 {pmore2} {bf:NOTE: `#' will be 1 up to `_al_number_assertions_failed' for that line}{p_end}

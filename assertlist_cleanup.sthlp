@@ -13,7 +13,8 @@
 {title:Syntax}
 {p 8 16 2}
 {opt assertlist_cleanup}{cmd:,}   {it:{help assertlist_cleanup##excel:EXCEL}}(string) [ {it:{help assertlist_cleanup##name:NAME}}(string)
-{it:{help assertlist_cleanup##idsort:IDSORT}} {it:{help assertlist_cleanup##format:FORMAT}}]
+{it:{help assertlist_cleanup##idsort:IDSORT}} {it:{help assertlist_cleanup##format:FORMAT}}
+{it:{help assertlist_cleanup##simplify:SIMPLIFY}}]
 {p_end}
 
 {synoptline}
@@ -33,6 +34,10 @@
 	If the output file does not exist, the program will exit immediately. 
 	{p_end}
 	   
+{pstd} The dataset in memory is not changed. {p_end}
+
+{pstd} {cmd:assertlist_cleanup} requires Stata 16 or later. {p_end}
+
 {hline}
 
 {title:Required Input} 
@@ -50,19 +55,33 @@
 {pmore} {it:*See {help assertlist_cleanup##note:NOTE} for additional information regarding {cmd:NAME}.} {p_end}
 
 {pmore} {bf:Note: If NAME is not specified, the original Excel file is overwritten with new column names.} {p_end}
+
+{pmore} {help assertlist} cannot add new output to a file after {cmd:assertlist_cleanup} has changed its column names. Use {cmd:NAME} if you may run more assertions later. It is safe to run
+{cmd:assertlist_cleanup} on the same file again. {p_end}
 {marker note}	   
 {pstd} {bf:NOTE: The input for {it:EXCEL} and {it:NAME} can include just the file name (goes to current folder) or a folder} 
         {bf: path and file name. Do {it:NOT} include double quotes around the path and filename for output Excel file.}{p_end}
 
 {marker idsort}
-{pstd} {bf:IDSORT} - Sorts each tab by the list of variables that uniquely identify each observation. These variables were provided in the {help assertlist##idlist:IDLIST} option in the original {cmd:assertlist} command.	{p_end}
+{pstd} {bf:IDSORT} - Sorts each tab by the list of variables that uniquely identify each observation. These variables were provided in the {help assertlist##idlist:IDLIST} option in the
+original {cmd:assertlist} command. Rows with the same values are sorted by row number in the dataset and then by assertion. If {cmd:IDLIST} was not specified, the tab is sorted by row
+number. {p_end}
 
 {marker format}
 {pstd} {bf:FORMAT} - {cmd:assertlist_cleanup} defaults to unformatted columns. 
 When {cmd:format} is specified the file will be formatted with text, color and width options making the spreadsheet easy for the user to read. 
 This enables the user to run Stata faster and avoid potential Excel formatting errors due to large spreadsheets. {p_end}
 
-{pmore2} {bf:NOTE: If a tab was already formatted during the {help assertlist} run this formatting will not be undone. If not specified this option only ensures that this run will not add any formatting to the spreadsheet.} {p_end}
+{pmore2}
+{bf:NOTE: If a tab was already formatted during the {help assertlist} run this formatting will not be undone. }
+	{bf:If not specified this option only ensures that this run will not add any formatting to the spreadsheet.} {p_end}
+
+{marker simplify}
+{pstd} {bf:SIMPLIFY} - Hides four columns of the {bf:Assertlist_Summary} tab, so it is easier to read: Note, and the variables provided in the 
+IDLIST, LIST and CHECKLIST options. {p_end}
+
+{pmore} {bf:SIMPLIFY} has an effect only when {help assertlist_cleanup##format:FORMAT} is also specified. 
+The columns are hidden, not deleted. To see them, unhide the columns in Excel. {p_end}
 
 {title: Column Name Change Details}
 {pstd} The list below enumerates the column name changes that are completed by {cmd:ASSERTLIST_CLEANUP}. All other column names remain the same. {p_end}
@@ -71,13 +90,13 @@ This enables the user to run Stata faster and avoid potential Excel formatting e
 
 {pmore}	{bf:{cmd:ASSERTLIST} Original Column Name}     --->     {it:{cmd:ASSERTLIST_CLEANUP} New Column Name} {p_end}
 
-{pmore2} 1. {bf:_al_sequence_number}:	--->	{it: Assertion Completed Sequence Number} {p_end}
+{pmore2} 1. {bf:_al_check_sequence}:	--->	{it: Assertion Sequence Number} {p_end}
 {pmore2} 2. {bf:_al_assertion_syntax}:	--->	{it: Assertion Syntax That Failed} {p_end}
-{pmore2} 3. {bf:_al_tag}:	--->	{it:User Specified Additional Information (if any)} {p_end}
+{pmore2} 3. {bf:_al_tag}:	--->	{it:User Specified Additional Information} {p_end}
 {pmore2} 4. {bf:_al_total}:	--->	{it: Total Number of Observations Included in Assertion} {p_end}
-{pmore2} 5. {bf:_al_number_passed}:	--->	{it: Number That Passed Assertion.} {p_end}
+{pmore2} 5. {bf:_al_number_passed}:	--->	{it: Number That Passed Assertion} {p_end}
 {pmore2} 6. {bf:_al_number_failed}:	--->	{it:Number That Failed Assertion} {p_end}
-{pmore2} 7. {bf:_al_note}:	--->	{it: Note} {p_end}
+{pmore2} 7. {bf:_al_note1}:	--->	{it: Note} {p_end}
 {pmore2} 8. {bf:_al_sheet}:	--->	{it: Sheet Name That Contains Assertion Output} {p_end}
 {pmore2} 9. {bf:_al_idlist}:	--->	{it: Variables Provided in IDLIST Option} {p_end}
 {pmore2} 10. {bf:_al_list}:	--->	{it: Variables Provided in LIST Option} {p_end}
@@ -89,10 +108,10 @@ This enables the user to run Stata faster and avoid potential Excel formatting e
 
 {pmore}	{bf:{cmd:ASSERTLIST} Original Column Name}     --->     {it:{cmd:ASSERTLIST_CLEANUP} New Column Name} {p_end}
 
-{pmore2} 1. {bf:_al_sequence_number}:	--->	{it: Assertion Completed Sequence Number} {p_end}
+{pmore2} 1. {bf:_al_check_sequence}:	--->	{it: Assertion Sequence Number} {p_end}
 {pmore2} 2. {bf:_al_assertion_syntax}:	--->	{it: Assertion Syntax That Failed} {p_end}
-{pmore2} 3. {bf:_al_tag}:	--->	{it:User Specified Additional Information (if any)} {p_end}
-{pmore2} 4. {bf:_al_obs_number}:	--->	{it:Observation Number in Dataset} 
+{pmore2} 3. {bf:_al_tag}:	--->	{it:User Specified Additional Information} {p_end}
+{pmore2} 4. {bf:_al_obs_number}:	--->	{it:Observation Number in Dataset} {p_end} 
 
 {pmore} Reference {help assertlist##sheet:SHEET} for column value details. {p_end}
 
@@ -100,11 +119,12 @@ This enables the user to run Stata faster and avoid potential Excel formatting e
 
 {pmore}	{bf:{cmd:ASSERTLIST} Original Column Name}     --->     {it:{cmd:ASSERTLIST_CLEANUP} New Column Name} {p_end}
 
-{pmore2} 1. {bf:_al_sequence_number}:	--->	{it: Assertion Completed Sequence Number} {p_end}
+{pmore2} 1. {bf:_al_check_sequence}:	--->	{it: Assertion Sequence Number} {p_end}
 {pmore2} 2. {bf:_al_num_var_checked}:	--->	{it:Number of Variables Checked in Assertion} {p_end}
 {pmore2} 3. {bf:_al_assertion_syntax}:	--->	{it: Assertion Syntax That Failed} {p_end}
-{pmore2} 4. {bf:_al_tag}:		--->	{it:User Specified Additional Information (if any)} {p_end}
-{pmore2} 5. {bf:for each variable in {help assertlist##checklist:CHECKlist}:} {p_end}
+{pmore2} 4. {bf:_al_tag}:		--->	{it:User Specified Additional Information} {p_end}
+{pmore2} 5. {bf:_al_obs_number}:	--->	{it:Observation Number in Dataset} {p_end}
+{pmore2} 6. {bf:for each variable in {help assertlist##checklist:CHECKlist}:} {p_end}
 {pmore2} {bf:NOTE:# will be 1 up to `_al_num_var_checked' for that assertion}{p_end}
 {pmore3} a. {bf:_al_var_#}:		--->	{it:Name of Variable # Checked in Assertion} {p_end}
 {pmore3} b. {bf:_al_var_type_#}:	--->	{it:Value type of Variable #} {p_end}
@@ -118,8 +138,9 @@ This enables the user to run Stata faster and avoid potential Excel formatting e
 {pmore}	{bf:{cmd:ASSERTLIST} Original Column Name}     --->     {it:{cmd:ASSERTLIST_CLEANUP} New Column Name} {p_end}
 
 {pmore2} 1. {bf:_al_idlist}:	--->	{it: List of Variables Used to Identify Line in Assertion} {p_end}
-{pmore2} 2. {bf:_al_number_assertions_failed}:	--->	{it:Number of Assertions Line Failed} {p_end}
-{pmore2} 3. {bf:for each number of failed assertions in _al_number_assertions_failed:}{p_end}
+{pmore2} 2. {bf:_al_obs_number}:	--->	{it:Observation Number in Dataset} {p_end}
+{pmore2} 3. {bf:_al_number_assertions_failed}:	--->	{it:Number of Assertions Line Failed} {p_end}
+{pmore2} 4. {bf:for each number of failed assertions in _al_number_assertions_failed:}{p_end}
 {pmore3} a. {bf:_al_assertion_details#}:	--->	{it:Assertion Tag or Syntax for # Failed Assertion} {p_end}
 
 {pmore2} {bf:NOTE: `#' will be 1 up to `_al_number_assertions_failed' for that line}{p_end}
@@ -142,7 +163,8 @@ Biostat Global Consulting has also created three additional programs that go alo
 {pstd} {help assertlist_export_ids} - Provides a high level overview of results by creating a new excel tab within the assertion spreadsheet. 
 				  This tab has a single row for each ID that fail 1 or more assertions with columns showing which assertions they failed. {p_end}
 {pmore3}{bf: NOTE:To be run after {cmd:assertlist}/{cmd:assertlist_cleanup}}. {p_end}
-{pstd} {help assertlist_replace} - Pulls all populated corrected variable values from fix worksheets within an assertlist spreadsheet and puts them in a .do file as replace statements. {p_end}
+{pstd} {help assertlist_replace} - Pulls all populated corrected variable values from fix worksheets within an assertlist spreadsheet and puts them in a .do file as replace statements.
+{p_end}
 {pmore3}{bf: NOTE:To be run after {cmd:assertlist}/{cmd:assertlist_cleanup}}. {p_end}
 
 {title:See Also}

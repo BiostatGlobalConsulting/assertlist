@@ -1,4 +1,4 @@
-*! assertlist_cleanup version 1.16 - Biostat Global Consulting - 2023-01-29
+*! assertlist_cleanup version 1.20 - Biostat Global Consulting - 2026-12-22
 
 * This program can be used after assertlist to cleanup the column
 * names and make them more user friendly
@@ -44,6 +44,23 @@
 * 2022-03-14	1.16	MK Trimner		Added txtwrap option to the rows in the failed assertion tabs 	
 * 2023-01-31	1.17	MK Trimner		Changed the noFORMAT option to be FORMAT. the default will now be to not format. 
 *										Added fmtids when using stata version >= 15
+*				1.18	MK Trimner		Changed a formatting to be >= 3		
+* 2026-02-11	1.19	MK Trimner		Trim down formatting to use the same formatids as previously used
+*										Added keepcellfmt to export option
+*										Added simplify option to hide things in the Assertlist_Summary tab
+*										Added code to highlight the cells in fix tab that should be yellow _al_correct_var_#
+*										Adjusted code to simplify formatting
+* 2026-12-22	1.20	Claude for D Rhoda	Merged with MK Trimner's version 1.19, which was not in the BGC repository.
+*										Corrected the 1.19 highlighting, which left out the last row
+*										Hiding the variable type columns no longer formats blank rows below the data
+*										Requires Stata 16 or later; removed the Stata 14 formatting code
+*										IDSORT sorts by IDLIST, then row number and assertion
+*										IDSORT keeps string IDs such as 0003 as strings
+*										Long numeric values no longer cause an error
+*										Can be run more than once on the same file
+*										FORMAT works on sheets with one row and if assertlist was not run in this session
+*										Variable names such as n and sheet, and long names, no longer cause errors
+*										Data in memory is preserved
 *******************************************************************************
 *
 * Contact Dale Rhoda (Dale.Rhoda@biostatglobal.com) with comments & suggestions.
@@ -51,8 +68,12 @@
 
 program define assertlist_cleanup
 
-	syntax  , EXCEL(string asis) [ NAME(string asis) IDSORT FORMAT]
+	version 16
+	syntax  , EXCEL(string asis) [ NAME(string asis) IDSORT FORMAT SIMPLIFY]
 
+	* Put the user's data back in memory when the program ends
+	preserve
+	
 	noi di as text "Confirming excel file exists..."
 	
 	* If the user specified a .xls or .xlsx extension in NAME or EXCEL, strip it off here
@@ -96,6 +117,7 @@ program define assertlist_cleanup
 			* Create a local that will hold the length of each header
 			local passthrough 0
 			local hide 0
+			local highlight
 			
 			* Bring in the sheet
 			capture import excel using "`excel'.xlsx", describe
@@ -109,6 +131,7 @@ program define assertlist_cleanup
 				* Import file
 				noi di as text "Importing excel sheet: `sheet'..."
 				import excel "`excel'.xlsx", sheet("`sheet'") firstrow clear allstring
+				assertlist_cleanup_names, sheet(`sheet')
 				
 				* Grab column count
 				qui describe
@@ -146,23 +169,67 @@ program define assertlist_cleanup
 				noi di as text "Renaming variables and formatting columns..."
 				foreach v of varlist * {
 					
+					if "`v'" == "_al_correct_var_1" local highlight highlight(`n')
+					
 					* Rename all the variables
 					assertlist_cleanup_rename, excel(`excel') sheet(`sheet') n(`n') ///
 						max(`max') var(`v') passthrough(`passthrough') hide(`hide') rows(`rows') `format'
 								
 					local ++n
 				}
-				
+			}
+			
 			* Format header row for each tab
 			if "`format'" != "" assertlist_cleanup_format_header, excel(`excel') sheet(`sheet') ///
-				passthrough(`passthrough') hide(`hide') 
-			
-			}
+				passthrough(`passthrough') hide(`hide') `simplify' `highlight'
 		}
 	}
 
 end
 
+
+********************************************************************************
+********************************************************************************
+******			Original variable names for a sheet cleaned earlier		   *****
+********************************************************************************
+********************************************************************************
+* If assertlist_cleanup has already run on the file, the variable labels hold the
+* user friendly headers. Go back to the original names so the program can run again.
+* Nothing changes on a sheet that has not been cleaned.
+capture program drop assertlist_cleanup_names
+program define assertlist_cleanup_names
+
+	syntax, SHEET(string asis)
+
+	qui {
+		foreach v of varlist * {
+			local label : variable label `v'
+			local label = subinstr("`label'",char(9)," ",.)
+			local name
+			if "`label'"=="Assertion Sequence Number" 								local name check_sequence
+			if "`label'"=="Observation Number in Dataset" 							local name obs_number
+			if "`label'"=="Assertion Syntax That Failed"							local name assertion_syntax
+			if "`label'"=="User Specified Additional Information"					local name tag
+			if "`label'"=="Total Number of Observations Included in Assertion"		local name total
+			if "`label'"=="Number That Passed Assertion"							local name number_passed
+			if "`label'"=="Number That Failed Assertion"							local name number_failed
+			if "`label'"=="Note" & "`sheet'"=="Assertlist_Summary"					local name note1
+			if "`label'"=="Sheet Name That Contains Assertion Output"				local name sheet
+			if "`label'"=="Variables Provided in IDLIST Option"						local name idlist
+			if "`label'"=="Variables Provided in LIST Option"						local name list
+			if "`label'"=="Variables Provided in CHECKLIST Option"					local name checklist
+			if "`label'"=="Number of Variables Checked in Assertion"				local name num_var_checked
+			if strpos("`label'","Name of Variable ")==1								local name var_`=word("`label'",4)'
+			if strpos("`label'","Value type of Variable ")==1						local name var_type_`=word("`label'",5)'
+			if strpos("`label'","Current Value of Variable ")==1					local name original_var_`=word("`label'",5)'
+			if strpos("`label'","Blank Space for User ")==1							local name correct_var_`=word("`label'",-1)'
+			if "`label'"=="List of Variables Used to Identify Line in Assertion"	local name idlist
+			if "`label'"=="Number of Assertions Line Failed"						local name number_assertions_failed
+			if strpos("`label'","Assertion Tag or Syntax for ")==1					local name assertion_details`=regexr(word("`label'",6),"[a-z]+$","")'
+			if "`name'" != "" rename `v' _al_`name'
+		}
+	}
+end
 
 ********************************************************************************
 ********************************************************************************
@@ -178,11 +245,19 @@ program define assertlist_cleanup_idsort
 
 	qui {
 		* Double check that IDlist provided is the same as previously used
+		* First list the columns that hold text in the sheet; these must not be destringed,
+		* or string IDs such as 0003 would become 3
+		preserve
+		import excel using "`excel'.xlsx", sheet("`sheet'") firstrow clear
+		assertlist_cleanup_names, sheet(`sheet')
+		ds, has(type string)
+		local textcols `r(varlist)'
+		restore
 		local e
 		foreach v of varlist * {
 			if strpos("`e'","_al_assertion_syntax")==0  {
 				local e `e' `v' 
-				capture destring `v', replace
+				if !`: list v in textcols' capture destring `v', replace
 			}
 		}
 				
@@ -198,12 +273,18 @@ program define assertlist_cleanup_idsort
 			local elist `elist' `=word("`e'",`i')'
 		}
 							
-		* sort by the ids found in elist
-		sort `elist'
+		* sort by the user's ids found in elist, then by row number and assertion
+		* Rows with no assertion number go last
+		local obsvar _al_obs_number
+		local elist : list elist - obsvar
+		tempvar added
+		gen byte `added' = missing(_al_check_sequence)
+		sort `added' `elist' _al_obs_number _al_check_sequence
+		drop `added'
 		
 		* Export the new sorted data
 		export excel using "`excel'.xlsx", sheet("`sheet'") sheetmodify ///
-					firstrow(var) nolabel datestring("%tdDD/Mon/CCYY")
+					firstrow(var) nolabel datestring("%tdDD/Mon/CCYY") keepcellfmt
 				
 	}
 end
@@ -226,67 +307,60 @@ syntax  , EXCEL(string asis) SHEET(string asis) N(int) MAX(int) VAR(varlist) ///
 		local hide_var
 		
 		* Grab the max length for formatting
-		tempvar `v'_l
-		if substr("`: type `v''",1,3) != "str" tostring(`v'), replace
-		gen ``v'_l'=length(`v')
+		tempvar len
+		if substr("`: type `v''",1,3) != "str" tostring(`v'), replace format(%21.0g)
+		gen `len'=length(`v')
 		
-		qui summarize ``v'_l'
+		qui summarize `len'
 		local m`n'1=`=r(max) + 1'
 
-		drop ``v'_l'
+		drop `len'
 					
-		local `v' `=subinstr("`v'","_al_","",1)'
+		local header `=subinstr("`v'","_al_","",1)'
 			
-		* Grab the var name and placement for putexcel purpose
-		local `v'n `n'
-			
-		if "``v''"=="check_sequence" 	local `v' Assertion Sequence Number 
-		if "``v''"=="obs_number" 		local `v' Observation Number in Dataset 
-		if "``v''"=="assertion_syntax"	local `v' Assertion Syntax That Failed
-		if "``v''"=="tag" 				local `v' User Specified Additional Information
-		if "``v''"=="total"				{
-			local `v' Total Number of Observations Included in Assertion
+		if "`v'"=="_al_check_sequence" 	local header Assertion Sequence Number 
+		if "`v'"=="_al_obs_number" 		local header Observation Number in Dataset 
+		if "`v'"=="_al_assertion_syntax"	local header Assertion Syntax That Failed
+		if "`v'"=="_al_tag" 				local header User Specified Additional Information
+		if "`v'"=="_al_total"				{
+			local header Total Number of Observations Included in Assertion
 			local m`n'1 17
 		}	
-		if "``v''"=="number_passed"		local `v' Number That Passed Assertion
-		if "``v''"=="number_failed"		local `v' Number That Failed Assertion
-		if "``v''"=="note1"				local `v' Note
-		if "``v''"=="sheet"			local `v' Sheet Name That Contains Assertion Output
-		if "``v''"=="idlist"		local `v' Variables Provided in IDLIST Option
-		if "``v''"=="list"			local `v' Variables Provided in LIST Option
-		if "``v''"=="checklist"		local `v' Variables Provided in CHECKLIST Option
+		if "`v'"=="_al_number_passed"		local header Number That Passed Assertion
+		if "`v'"=="_al_number_failed"		local header Number That Failed Assertion
+		if "`v'"=="_al_note1"				local header Note
+		if "`v'"=="_al_sheet"			local header Sheet Name That Contains Assertion Output
+		if "`v'"=="_al_idlist"		local header Variables Provided in IDLIST Option
+		if "`v'"=="_al_list"			local header Variables Provided in LIST Option
+		if "`v'"=="_al_checklist"		local header Variables Provided in CHECKLIST Option
 
-		if "``v''"=="num_var_checked"	local `v' Number of Variables Checked in Assertion
+		if "`v'"=="_al_num_var_checked"	local header Number of Variables Checked in Assertion
 				
 		if `max'!=0 {
 			forvalues i = 1/`max' {
-				if "``v''"=="var_`i'"			local `v' Name of Variable `i'  Checked in Assertion
-				if "``v''"=="var_type_`i'"		{
-					local `v' Value type of Variable `i'
+				if "`v'"=="_al_var_`i'"			local header Name of Variable `i'  Checked in Assertion
+				if "`v'"=="_al_var_type_`i'"		{
+					local header Value type of Variable `i'
 					local hide_var yes
 				}
-				if "``v''"=="original_var_`i'"	local `v' Current Value	of Variable `i'
-				if "``v''"=="correct_var_`i'"	{
-					local `v' Blank Space for User to Provide Correct Value of Variable `i' 
+				if "`v'"=="_al_original_var_`i'"	local header Current Value	of Variable `i'
+				if "`v'"=="_al_correct_var_`i'"	{
+					local header Blank Space for User to Provide Correct Value of Variable `i' 
 					local m`n'1 20
 				}
 			}
 		}
 		
 		* also create local with max of variable name
-		local m`n'2 =length("``v''")
+		local m`n'2 =length("`header'")
 							
 		* Put the new variable name into excel file
 		putexcel set "`excel'.xlsx", modify sheet("`sheet'") 
 
-		mata: st_local("xlcolname", invtokens(numtobase26(``v'n')))
-		if "`format'" != "" {
-			putexcel `xlcolname'1 = "``v''", txtwrap bold left fpattern("solid", "lightgray")
-			putexcel `xlcolname'2:`xlcolname'`rows' , txtwrap
-		}
-		else putexcel `xlcolname'1 = "``v''"
+		mata: st_local("xlcolname", invtokens(numtobase26(`n')))
+		putexcel `xlcolname'1 = "`header'"
 
-		if "`hide_var'"=="yes" local hide `hide' ``v'n' 
+		if "`hide_var'"=="yes" local hide `hide' `n' 
 		
 		*if `n'==1 local passthrough `m`n'2'
 		local passthrough `passthrough' `m`n'2'
@@ -307,7 +381,7 @@ end
 capture program drop assertlist_cleanup_format_header
 program define assertlist_cleanup_format_header
 
-	syntax , EXCEL(string asis) SHEET(string asis) PASSTHROUGH(string asis) HIDE(string asis) 
+	syntax , EXCEL(string asis) SHEET(string asis) PASSTHROUGH(string asis) HIDE(string asis) [SIMPLIFY HIGHLIGHT(integer 0)]
 	
 	* Format the width of each column
 	* use mata to populate table formatting
@@ -328,73 +402,72 @@ program define assertlist_cleanup_format_header
 		
 		local i 1
 		foreach v of varlist * {
-			tempvar `v'_l
-			gen ``v'_l'=length(`v')
-			summarize ``v'_l'
-			local m`i'1=min(`=`r(max)'+1',25)
+			tempvar len
+			gen `len'=length(`v')
+			summarize `len'
+			local m`i'1=min(`=`r(max)'+2',25)
 			local m`i'2=word("`passthrough'",`i')
-			drop ``v'_l'
+			drop `len'
 			
 			local ++i
 		}
 		
 		
-		if $FORMATTING_VERSION == 15 {
-			* Create a bold font
-			mata: bold_font = b.add_fontid()
-			mata: b.fontid_set_font(bold_font, "Calibri", 11, "black")
-			mata: b.fontid_set_font_bold(bold_font, "on" )
-			mata: b.fontid_set_font_italic(bold_font, "off" )  
+		* Create a bold font
+		mata: bold_font = b.add_fontid()
+		mata: b.fontid_set_font(bold_font, "Calibri", 11, "black")
+		mata: b.fontid_set_font_bold(bold_font, "on" )
+		mata: b.fontid_set_font_italic(bold_font, "off" )  
 
-			mata assertlist_header = b.add_fmtid()
-			mata: b.fmtid_set_fontid(assertlist_header, bold_font)
-			mata: b.fmtid_set_fill_pattern(assertlist_header, "solid","lightgray")
-			mata: b.fmtid_set_horizontal_align(assertlist_header, "left")
-			mata: b.fmtid_set_text_wrap(assertlist_header, "on")
-			
-			mata: b.set_fmtid(1,(1,`m_v'),assertlist_header)
-			
-			forvalues i = 1/`m_v' {
-				local width = max(`=`m`i'1'+3',10)
-				if `m`i'2' - `m`i'1' > 5 local width `=`m`i'1'+ 11'
-				if `m`i'2' - `m`i'1' > 15 local width `=`m`i'1'+ 14'
-				*mata: b.set_column_width(`i',`i',`=min(30,`width')')
-
-				local cw `=min(30,`width')'
-				
-				mata format_width_`cw' = b.add_fmtid()
-				mata: b.fmtid_set_text_wrap(format_width_`cw'', "on")
-				mata: b.fmtid_set_column_width(format_width_`cw',`i',`i', `cw')
-				mata: b.set_fmtid(2,`i',format_width_`cw')
-
-			}
-			
-			mata assertlist_all_others = b.add_fmtid()
-			mata: b.fmtid_set_text_wrap(assertlist_all_others, "on")
-			mata: b.set_fmtid((3,`=`r_v'+1'),(1,`m_v'),assertlist_all_others)
+		mata assertlist_header = b.add_fmtid()
+		mata: b.fmtid_set_fontid(assertlist_header, bold_font)
+		mata: b.fmtid_set_fill_pattern(assertlist_header, "solid","lightgray")
+		mata: b.fmtid_set_horizontal_align(assertlist_header, "left")
+		mata: b.fmtid_set_text_wrap(assertlist_header, "on")
 		
-			foreach l in `=substr("`hide'",3,.)' {	
-				mata format_hide_`l' = b.add_fmtid()
-				mata: b.fmtid_set_column_width(format_hide_`l',`l',`l',0)
-
-				mata: b.set_fmtid(`l',`l',format_hide_`l')
-			}
-
+		mata: b.set_fmtid(1,(1,`m_v'),assertlist_header)
+		
+		forvalues i = 1/`m_v' {
+			local width = max(`=`m`i'1'+4',10)
+			if `m`i'2' - `m`i'1' > 5 local width `=`m`i'1'+ 13'
+			if `m`i'2' - `m`i'1' > 15 local width `=`m`i'1'+ 15'
+			local cw `=min(30,`width')'
+			
+			mata format_width_`cw' = b.add_fmtid()
+			mata: b.fmtid_set_text_wrap(format_width_`cw', "on")
+			mata: b.fmtid_set_column_width(format_width_`cw',`i',`i', `cw')
+			mata: b.fmtid_set_horizontal_align(format_width_`cw', "left")
+			mata: b.set_fmtid((2,`=`r_v'+1'),`i',format_width_`cw')
 
 		}
-		if $FORMATTING_VERSION == 14 {
 		
-			forvalues i = 1/`m_v' {
-				* Set column width
-				local width = max(`=`m`i'1'+3',10)
-				if `m`i'2' - `m`i'1' > 5 local width `=`m`i'1'+ 11'
-				if `m`i'2' - `m`i'1' > 15 local width `=`m`i'1'+ 14'
-				mata: b.set_column_width(`i',`i',`=min(30,`width')')
-			}
-			foreach l in `=substr("`hide'",3,.)' {
-				mata: b.set_column_width(`l',`l',0)
-			}
+		* Highlight the correct values yellow
+		if "`highlight'"!="0" {
+		
+			* Create fmtid for highlighting
+			mata format_highlight = b.add_fmtid()
+			mata: b.fmtid_set_fill_pattern(format_highlight, "solid","yellow")
 
+			forvalues v = `highlight'(4)`m_v' {
+				mata: b.set_fmtid((2,`=`r_v'+1'),`v', format_highlight)
+			}
+		}
+	
+		foreach l in `=substr("`hide'",3,.)' {	
+			mata format_hide_`l' = b.add_fmtid()
+			mata: b.fmtid_set_column_width(format_hide_`l',`l',`l',0)
+
+			mata: b.set_fmtid(1,`l',format_hide_`l')
+		}
+
+		* Hide columns the user does not need when SIMPLIFY is specified
+		if "`simplify'" != "" & "`sheet'" == "Assertlist_Summary" {
+			foreach v in 7 9 10 11 {
+				mata format_hide_`v' = b.add_fmtid()
+				mata: b.fmtid_set_column_width(format_hide_`v',`v',`v',0)
+		
+				mata: b.set_fmtid((1,`=`r_v'+1'),`v',format_hide_`v')
+			}
 		}
 
 		* Set the row height 
@@ -421,36 +494,29 @@ syntax  , EXCEL(string asis) SHEET(string asis) [FORMAT]
 		noi di as text "Importing excel sheet: `sheet'..."
 		import excel "`excel'.xlsx", sheet("`sheet'") firstrow clear allstring
 	    		
-		destring _al_number_assertions_failed, replace
-										
-		summarize _al_number_assertions_failed
-		local max = r(max)
-		
-		foreach v of varlist* {
-		    
-			local `v' `v'
-			if "`v'" == "_al_idlist" 					local _al_idlist 							List of Variables Used to Identify Line in Assertion
-			if "`v'" == "_al_number_assertions_failed" 	local _al_number_assertions_failed 		Number of Assertions Line Failed
-		}
-		
-		forvalues i = 1/`max' {
-		    local abbreviation st
-			if `=substr("`i'",-1,1)' == 2 local abbreviation nd
-			if `=substr("`i'",-1,1)' == 3 local abbreviation rd
-			if inlist("`=substr("`i'",-1,1)'","4","5","6","7","8","9","0") local abbreviation th
-			if `i' >= 11 & `i' <= 19 local abbreviation th
-		    local _al_assertion_details`i' Assertion Tag or Syntax for `i'`abbreviation' Failed Assertion
-		}
+		assertlist_cleanup_names, sheet(`sheet')
 		
 		* Put the new variable name into excel file
 		putexcel set "`excel'.xlsx", modify sheet("`sheet'") 
 		
 		local n 1
-		foreach v of varlist* {
-		    			
-		   	mata: st_local("xlcolname", invtokens(numtobase26(`n')))
-			if "`format'" != "" putexcel `xlcolname'1 = "``v''", txtwrap bold left fpattern("solid", "lightgray")
-			else putexcel `xlcolname'1 = "``v''"
+		foreach v of varlist * {
+			local header `v'
+			if "`v'" == "_al_idlist" 					local header List of Variables Used to Identify Line in Assertion
+			if "`v'" == "_al_number_assertions_failed" 	local header Number of Assertions Line Failed
+			if "`v'" == "_al_obs_number" 				local header Observation Number in Dataset
+			if regexm("`v'","^_al_assertion_details([0-9]+)$") {
+				local i `=regexs(1)'
+				local abbreviation st
+				if `=substr("`i'",-1,1)' == 2 local abbreviation nd
+				if `=substr("`i'",-1,1)' == 3 local abbreviation rd
+				if inlist("`=substr("`i'",-1,1)'","4","5","6","7","8","9","0") local abbreviation th
+				if `i' >= 11 & `i' <= 19 local abbreviation th
+				local header Assertion Tag or Syntax for `i'`abbreviation' Failed Assertion
+			}
+			
+			mata: st_local("xlcolname", invtokens(numtobase26(`n')))
+			putexcel `xlcolname'1 = "`header'"
 			local ++n
 		}
 	}

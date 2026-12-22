@@ -1,4 +1,4 @@
-*! assertlist version 2.22 - Mary Kay Trimner & Dale Rhoda - 2023-01-31
+*! assertlist version 2.25 - Mary Kay Trimner & Dale Rhoda - 2026-12-22
 *******************************************************************************
 * Change log
 * 				Updated
@@ -45,6 +45,7 @@
 *											Added nolabel option for exporting during all for consistency	
 * 2020-08-04	2.16	MK Trimner			Added check to make sure sheet name does not end in fix
 *											cleaned up syntax to see if is an assertlist "fix" tab	
+*											Added IDS option to export list of IDs to a tab (removed in 2.17)
 * 2020-09-10	2.17	MK Trimner			Added idlist to nonfix excel option
 *											and made other adjustments to accomodate this change
 *											cleaned up error message that references keep to include list option
@@ -61,15 +62,43 @@
 *											Changed formatting to use formatids when
 *											using stata version >=15 			
 * 2024-03-20	2.23	MK Trimner			Updated the row value if sheet exists to remove blank rows	
+* 2024-09-10			MK Trimner			Corrected row number for appending to existing sheet
+*											Added SIMPLIFY option
+* 2026-01-21	2.24	MK Trimner			Simplified Formatting
+* 2026-12-22			Claude				Change log only, no change to the code. The entries listed here were
+*											written by Claude from the Git history. The edits they describe were made
+*											by MK Trimner on the dates shown:
+*											2.16 (2020-08-04): the line about the IDS option
+*											2024-09-10: the entry with no version number (commit b227c48)
+* 2026-12-22	2.25	Claude for D Rhoda	Merged with MK Trimner's version 2.24, which was not in the BGC repository.
+*											Not used from 2.24: the blank row between assertions on a sheet
+*											Requires Stata 16 or later; removed the Stata 14 formatting code
+*											Corrected the row used to add output to an existing sheet; since 2.23
+*											the last row on an unformatted sheet was overwritten
+*											Format option no longer formats a blank row below the data
+*											Missing values in the assertion count as TRUE, as in assert
+*											Exit if the assertion is text or a number other than 0 or 1
+*											Exit if SHEET is Assertlist_Summary, in upper or lower case
+*											Sheet names that differ only in case are treated as the same sheet
+*											Exit if IDLIST includes a variable with a date or time format
+*											Exit with a message if EXCEL has been through assertlist_cleanup
+*											Restored the warning when IDLIST does not uniquely identify rows
+*											Original values in FIX sheets keep their storage type, so are not rounded
+*											Times, months, quarters etc. are written correctly
+*											Variable names such as num no longer cause an error in FIX
+*											No extra column when a CHECKLIST name is part of an IDLIST or LIST name
+*											Corrected message when dataset already has _al_obs_number
+*											A LIST name that begins another variable's name, such as hh and hhsize,
+*											no longer puts values under the wrong name when output is added to a sheet
 *******************************************************************************
 *
 * Contact Dale Rhoda (Dale.Rhoda@biostatglobal.com) with comments & suggestions.
 *
 program assertlist
-	version 11.1
+	version 16
 	syntax anything(name=assertion equalok everything) [, KEEP(varlist) ///
 	       LIST(varlist) IDlist(varlist) CHECKlist(varlist) TAG(string) ///
-		   EXCEL(string asis) SHEET(string asis) FIX FORMAT]
+		   EXCEL(string asis) SHEET(string asis) FIX FORMAT SIMPLIFY]
 	
 	
 	preserve
@@ -81,10 +110,6 @@ program assertlist
 		tempfile hold
 		save "`hold'", replace
 						
-		* Grab the version of stata to be used for formatting
-		if c(stata_version) < 15 global FORMATTING_VERSION 14
-		else global FORMATTING_VERSION 15
-			
 		 * This program will call several subprograms  
 		 * The first will check all input options
 		 noi check_options, keep(`keep') list(`list') ///
@@ -115,6 +140,28 @@ program assertlist
 			exit 99
 		}
 		
+		* The assertion must give a number
+		capture confirm numeric variable _al_asrt
+		if _rc != 0 {
+			noi di as error `"Assertlist error: ASSERTION gives text, not TRUE or FALSE: `assertion'"'
+			noi di as error "Exiting program"
+			exit 99
+		}
+		* Missing counts as TRUE, as it does in Stata's assert command.
+		* Rows left out by IF or IN stay missing and are not counted.
+		tempvar covered
+		assertion_rows `assertion'
+		gen byte `covered' = 1 `rowsif' `rowsin'
+		replace _al_asrt = 1 if missing(_al_asrt) & `covered' == 1
+		count if !inlist(_al_asrt, 0, 1) & `covered' == 1
+		if r(N) > 0 {
+			noi di as error `"Assertlist error: ASSERTION is a number other than TRUE (1) or FALSE (0) in `=r(N)' row(s): `assertion'"'
+			noi di as error "Write it as a comparison, such as x == 1."
+			noi di as error "Exiting program"
+			exit 99
+		}
+		drop `covered'
+		
 		* Save changes to tempfile
 		save "`hold'", replace
 		
@@ -128,7 +175,7 @@ program assertlist
 			if "`sheetmessage'" != "" local passthroughoptions `passthroughoptions' sheetmsg(`sheetmessage')
 			
 			noi write_xl_summary, assertion(`assertion') excel(`excel') ///
-			hold(`hold') summaryexists(`summaryexists') sheet(`sheet') `passthroughoptions' `format'
+			hold(`hold') summaryexists(`summaryexists') sheet(`sheet') `passthroughoptions' `format' `simplify'
 		}
 		
 		* If there were lines that failed the assertion, complete the below steps
@@ -176,6 +223,21 @@ end
 		
 ********************************************************************************
 ********************************************************************************
+******				Find the IF and IN parts of the assertion			   *****
+********************************************************************************
+********************************************************************************
+
+capture program drop assertion_rows
+program assertion_rows
+
+	syntax anything(equalok) [if] [in]
+	c_local rowsif `"`if'"'
+	c_local rowsin `in'
+
+end
+
+********************************************************************************
+********************************************************************************
 ******						Check Input Options 						   *****
 ********************************************************************************
 ********************************************************************************
@@ -212,11 +274,10 @@ syntax [, KEEP(varlist) LIST(varlist) IDlist(varlist) CHECKlist(varlist) ///
 			if _rc==0 {
 				noi di as error "Assertlist error: This dataset already " ///
 								"contains a variable named _al_obs_number."
-				noi di as error "The assertlist program would like to " ///
-								"generate a variable with that name because " ///
-								"you called assertlist without the IDLIST option."
-				noi di as error "Either use the IDLIST option or rename " ///
-								"variable _al_obs_number and rerun assertlist."
+				noi di as error "The assertlist program always generates a " ///
+								"variable with that name."
+				noi di as error "Rename or drop variable _al_obs_number " ///
+								"and rerun assertlist."
 				noi di as text "`msg'"
 				local exitflag 1
 			}
@@ -227,6 +288,22 @@ syntax [, KEEP(varlist) LIST(varlist) IDlist(varlist) CHECKlist(varlist) ///
 				save "`hold'", replace
 			}
 		*}
+		
+		* Dates cannot be IDs: they are written to Excel as text, so assertlist_replace
+		* could not use them to find the row
+		local dateids
+		foreach v in `idlist' {
+			local idfmt : format `v'
+			if regexm("`idfmt'","^%-?[td]") local dateids `dateids' `v'
+		}
+		if "`dateids'" != "" {
+			noi di as error "Assertlist error: IDLIST cannot include variables with a date or time format: `dateids'"
+			noi di as error "Make a copy without the format and use that instead, such as: " ///
+							"gen double id_`=word("`dateids'",1)' = `=word("`dateids'",1)'"
+			noi di as text "`msg'"
+			
+			local exitflag 1
+		}
 		
 		* If FIX is populated, check required variables
 		if "`fix'"!="" & ("`idlist'"=="" | "`checklist'"=="" | "`excel'"=="" ) {
@@ -247,6 +324,17 @@ syntax [, KEEP(varlist) LIST(varlist) IDlist(varlist) CHECKlist(varlist) ///
 			local exitflag 1
 		}
 				
+		* Check that user does not name the sheet Assertlist_Summary
+		* Excel ignores case in sheet names
+		if lower("`sheet'") == "assertlist_summary" {
+			noi di as error "SHEET cannot be Assertlist_Summary as this sheet " ///
+							"is used by the assertlist program to hold the summary"
+							
+			noi di as text "`msg'"
+			
+			local exitflag 1
+		}
+		
 		* Trim SHEET to 27 characters if needed, add fix suffix
 		if "`fix'"!=""	{
 			local sheet "`=substr("`sheet'",1,`=min(27,`=strlen("`sheet'")')')'_fix"
@@ -320,9 +408,12 @@ syntax [, KEEP(varlist) LIST(varlist) IDlist(varlist) CHECKlist(varlist) ///
 		
 		* Check to see if IDLIST provided uniquely identifies respondent
 		* If it does not, send warning to screen
-		if "`idlist'" != "" {
+		* _al_obs_number is always unique, so check only the variables the user listed
+		local obsvar _al_obs_number
+		local useridlist : list idlist - obsvar
+		if "`useridlist'" != "" {
 			tempvar unique
-			bysort `idlist': gen `unique'=_n
+			bysort `useridlist': gen `unique'=_n
 			summarize `unique'
 			
 			if `=r(max)' > 1 {
@@ -354,7 +445,9 @@ syntax [, KEEP(varlist) LIST(varlist) IDlist(varlist) CHECKlist(varlist) ///
 					
 			* Check to see if the Excel file for the log already exists
 			capture import excel using "`excel'.xlsx", describe
-			local f `=r(N_worksheet)'
+			* If the file does not exist, r() may still hold results from an earlier command
+			local f .
+			if _rc == 0 local f `=r(N_worksheet)'
 					
 			if "`f'"=="." local f 0 
 			local summaryexists 0
@@ -366,7 +459,11 @@ syntax [, KEEP(varlist) LIST(varlist) IDlist(varlist) CHECKlist(varlist) ///
 			if `f'!=0 {
 				forvalues sheetn=1/`f' {
 					if "`=r(worksheet_`sheetn')'" == "Assertlist_Summary" 	local summaryexists 1
-					if "`=r(worksheet_`sheetn')'" == "`sheet'" 				local sheetexists 1
+					* Excel ignores case in sheet names, so use the name already in the file
+					if ustrlower("`=r(worksheet_`sheetn')'") == ustrlower("`sheet'") {
+						local sheetexists 1
+						local sheet `=r(worksheet_`sheetn')'
+					}
 				}		
 			}
 				
@@ -374,6 +471,15 @@ syntax [, KEEP(varlist) LIST(varlist) IDlist(varlist) CHECKlist(varlist) ///
 			if `summaryexists'==1 {
 				capture import excel using "`excel'.xlsx", ///
 					sheet("Assertlist_Summary") firstrow clear 
+				capture confirm variable _al_check_sequence
+				if _rc != 0 {
+					noi di as error "Assertlist error: `excel'.xlsx has already been " ///
+									"through assertlist_cleanup, so new output cannot be added."
+					noi di as error "Specify a new EXCEL file, or the original file if you " ///
+									"used the NAME option with assertlist_cleanup."
+					noi di as error "Exiting program"
+					exit 99
+				}
 				summarize _al_check_sequence
 				global SEQUENCE `=r(max) + 1'
 			}
@@ -398,7 +504,7 @@ syntax [, KEEP(varlist) LIST(varlist) IDlist(varlist) CHECKlist(varlist) ///
 				
 				* grab the row number to know where we need to export to
 				* Add 1 to go to the next row
-				local row `=r(N) + 1'
+				local row `=r(N) + 2'
 				
 				* Grab the original varlist from sheet
 				* This will help you confirm if the new vars match the old
@@ -482,7 +588,7 @@ program define write_xl_summary
 
 	syntax, ASSERTION(string asis) EXCEL(string asis) HOLD(string asis) ///	
 			SUMMARYexists(int) SHEET(string asis) ///
-			[IDLIST(varlist) KEEP(varlist) CHECKLIST(varlist) SHEETMSG(string asis) FORMAT] 
+			[IDLIST(varlist) KEEP(varlist) CHECKLIST(varlist) SHEETMSG(string asis) FORMAT SIMPLIFY] 
 
 	qui {
 		* Write Summary tab...
@@ -563,7 +669,7 @@ program define write_xl_summary
 						sheetreplace cell(A1) firstrow(variable)
 						
 		* Format Summary Page
-		if "`format'" != "" format_sheet_v${FORMATTING_VERSION}, excel(`excel') sheet(Assertlist_Summary)
+		if "`format'" != "" format_sheet, excel(`excel') sheet(Assertlist_Summary) `simplify'
 	}	
 end
 
@@ -611,11 +717,6 @@ syntax, EXCEL(string asis) SHEET(string asis) IDlist(varlist) CHECKlist(varlist)
 		* Create data for fix tab...
 		use "`hold'", clear
 		
-		* Save the var types to be used later on
-		foreach v in `idlist' `checklist' {
-			local `v' `: type `v''
-		}	
-
 		* Create a var that counts how many vars need checked
 		* These will be provided in the syntax through checklist
 		gen _al_num_var_checked=`num'
@@ -628,16 +729,14 @@ syntax, EXCEL(string asis) SHEET(string asis) IDlist(varlist) CHECKlist(varlist)
 			
 			gen _al_var_`i' = word("`checklist'",`i')
 			
-			gen _al_original_var_`i'=`=word("`checklist'",`i')'
+			gen `: type `=word("`checklist'",`i')'' _al_original_var_`i'=`=word("`checklist'",`i')'
 			
 			* Create variable with the vartype for the concatenate function
-			gen _al_var_type_`i' = "``=word("`checklist'",`i')''"
+			gen _al_var_type_`i' = "`: type `=word("`checklist'",`i')''"
 			
-			* Check to see if the vartype is a date function
-			* If so, make the new var a date type
-			if "`=substr("`:format `=word("`checklist'",`i')''",1,2)'"=="%t" {
-				format %td _al_original_var_`i'
-			}
+			* If the variable has a date or time format, give the new var the same format
+			local datefmt : format `=word("`checklist'",`i')'
+			if regexm("`datefmt'","^%-?[td]") format `datefmt' _al_original_var_`i'
 			
 			gen _al_correct_var_`i'=.
 														
@@ -646,13 +745,16 @@ syntax, EXCEL(string asis) SHEET(string asis) IDlist(varlist) CHECKlist(varlist)
 			
 			* Check to see if checklist var is part of idlist and keep combined local
 			* If not, drop
-			if strpos("`idlist' `keep'", "`=word("`checklist'",`i')'")==0 ///
-				drop `=word("`checklist'",`i')'		
+			local checkvar `=word("`checklist'",`i')'
+			local idandkeep `idlist' `keep'
+			if !`: list checkvar in idandkeep' drop `checkvar'
 		}
 			
 		* Order variables
 		order _al_check_sequence _al_num_var_checked ///
 			`idlist' _al_assertion_syntax _al_tag `keep' `p' 
+		
+		times_to_text
 		
 		save "`hold'", replace
 		
@@ -694,9 +796,38 @@ syntax, EXCEL(string asis) SHEET(string asis) IDlist(varlist) CHECKlist(varlist)
 		local hi `=`=wordcount("`idlist' `keep'")' + 8'
 		
 		* Format Fix Sheet
-		if "`format'" != "" format_sheet_v${FORMATTING_VERSION}, excel(`excel') sheet(`sheet') highlight(`hi')
+		if "`format'" != "" format_sheet, excel(`excel') sheet(`sheet') highlight(`hi')
 	}	
 end		 
+
+********************************************************************************
+********************************************************************************
+******				Write times and non-daily dates as text				   *****
+********************************************************************************
+********************************************************************************
+* export excel writes every date with the one daily format in datestring().
+* That is wrong for %tc, %tm, %tq and the other formats that do not count days,
+* so change those variables to text first. export excel also writes left-justified
+* daily dates, such as %-td, as plain numbers, so change them too.
+
+capture program drop times_to_text
+program define times_to_text
+
+	foreach v of varlist * {
+		local fmt : format `v'
+		if regexm("`fmt'","^%-?t[^d]") | regexm("`fmt'","^%-t?d") {
+			local fmt = subinstr("`fmt'","-","",1)
+			if regexm("`fmt'","^%t?d") local fmt %tdDD/Mon/CCYY
+			if inlist(substr("`fmt'",1,3),"%tc","%tC") local fmt = substr("`fmt'",1,3) + "DD/Mon/CCYY_HH:MM:SS"
+			tempvar text
+			gen `text' = string(`v',"`fmt'") if !missing(`v')
+			order `text', after(`v')
+			drop `v'
+			rename `text' `v'
+		}
+	}
+
+end
 
 ********************************************************************************
 ********************************************************************************
@@ -712,6 +843,7 @@ program define write_nofix_sheet
 	
 	qui {
 		* Create no fix tab...
+		times_to_text
 		
 		* if not fixing...
 		* Export results to nonfix sheet
@@ -731,7 +863,7 @@ program define write_nofix_sheet
 			* Confirm all variables from sheet exist in dataset
 			* If they do not, set them as missing
 			foreach v in `orgvarlist' {
-				capture confirm var `v'
+				capture confirm var `v', exact
 				if _rc != 0 {
 					gen `v' = .
 				}
@@ -764,7 +896,7 @@ program define write_nofix_sheet
 		}
 		
 		* Format tab
-		if "`format'" != "" format_sheet_v${FORMATTING_VERSION}, excel(`excel') sheet(`sheet') 
+		if "`format'" != "" format_sheet, excel(`excel') sheet(`sheet') 
 	}
 end
 
@@ -774,97 +906,10 @@ end
 ********************************************************************************
 ********************************************************************************
 * Format tabs
-capture program drop format_sheet_v14
-program define format_sheet_v14
+capture program drop format_sheet
+program define format_sheet
 
-	syntax , EXCEL(string asis) SHEET(string asis) [ HIGHLIGHT(integer 0) ] 
-	
-	qui {
-		* Pull in Excel sheet to format
-		* Grab the Excel data: Row count
-		* use mata to populate table formatting
-		mata: b = xl()
-		mata: b.load_book("`excel'.xlsx")
-		mata: b.set_mode("open")
-			
-		* Determine the column widths
-		noi import excel using "`excel'.xlsx", sheet("`sheet'") ///
-		allstring clear
-		describe
-						
-		local m_v=`=r(k)'
-		local r_v=`=r(N)'
-				
-		local i 1
-		foreach v of varlist * {
-			tempvar `v'_l
-			gen ``v'_l'=length(`v')
-			summarize ``v'_l'
-			local m`i'=min(`=`r(max)'+1',25)
-			drop ``v'_l'
-			local ++i
-		}
-		
-		* use mata to populate table formatting
-		mata: b = xl()
-		mata: b.load_book("`excel'.xlsx")
-		mata: b.set_mode("open")
-			
-		mata: b.set_sheet("`sheet'")
-		
-		* We want to wrap text for all content after header row
-		* Create local that will do this if after the first row
-		local tw
-		forvalues i = 1/`m_v' {
-			if `i' > 1 local tw , txtwrap 
-			mata: b.set_column_width(`i',`i',`m`i'')`tw'
-		}
-			
-		mata: b.set_fill_pattern(1,(1,`m_v'),"solid","lightgray")
-		mata: b.set_font_bold(1,(1,`m_v'),"on")
-		mata: b.set_horizontal_align(1,(1,`m_v'),"left")
-			
-		* format the column width on sheet page
-		forvalues i = 1/`m_v' {
-			mata: b.set_column_width(`i',`i',`m`i'')
-		}
-					
-		* Highlight the correct values yellow
-		if "`highlight'"!="0" {
-		
-			* Determine which rows need highlighted to pass through
-			local hi
-			forvalues i = `highlight'(4)`m_v' {
-				local hi `hi' `i'
-			}
-
-			foreach v in `hi' {
-				mata: b.set_fill_pattern((2,`r_v'),`v',"solid","yellow")
-				mata: b.set_column_width(`=`v'-2',`=`v'-2',0)
-			}
-		}
-		
-		* If the sheet is Assertlist_Summary, we want to make 4 columns center aligned
-		if "`sheet'" == "Assertlist_Summary" {
-			foreach v in 1 4 5 6 {
-				mata: b.set_horizontal_align((2,`r_v'),`v',"center")
-			}
-		}
-		
-		mata b.close_book()	
-	}
-end		
-
-********************************************************************************
-********************************************************************************
-******						Format Excel Sheet	for v15					   *****
-********************************************************************************
-********************************************************************************
-* Format tabs
-capture program drop format_sheet_v15
-program define format_sheet_v15
-
-	syntax , EXCEL(string asis) SHEET(string asis) [ HIGHLIGHT(integer 0) ] 
+	syntax , EXCEL(string asis) SHEET(string asis) [ HIGHLIGHT(integer 0) SIMPLIFY ] 
 	
 	qui {
 		
@@ -906,29 +951,19 @@ program define format_sheet_v15
 		mata: b.fmtid_set_fontid(assertlist_header, bold_font)
 		mata: b.fmtid_set_fill_pattern(assertlist_header, "solid","lightgray")
 		mata: b.fmtid_set_horizontal_align(assertlist_header, "left")
+		mata: b.fmtid_set_text_wrap(assertlist_header, "on")
+		mata: b.set_fmtid(1,(1,`m_v'),assertlist_header)
 		
 		forvalues i = 1/`m_v' {
-			* Create the header format ids
-			*mata format_header_`i' = b.add_fmtid()
-			mata: b.set_fmtid(1,`i',assertlist_header)
-			
-			* Since this is row 1, make them shaded, bold and horizontal aligned
-			*mata: b.fmtid_set_fontid(format_header_`i', bold)
-			*mata: b.fmtid_set_fill_pattern(format_header_`i', "solid","lightgray")
-			*mata: b.fmtid_set_horizontal_align(format_header_`i', "left")
-						
 			* Set column width
 			mata format_width_`m`i'' = b.add_fmtid()
 			mata: b.fmtid_set_text_wrap(format_width_`m`i'', "on")
 			mata: b.fmtid_set_column_width(format_width_`m`i'',`i',`i', `m`i'')
-			mata: b.set_fmtid(2,`i',format_width_`m`i'')
+			mata: b.fmtid_set_horizontal_align(format_width_`m`i'', "left")
+			mata: b.set_fmtid((2,`r_v'),`i',format_width_`m`i'')
 
 		}
 		
-		mata assertlist_all_others = b.add_fmtid()
-		mata: b.fmtid_set_text_wrap(assertlist_all_others, "on")
-		mata: b.set_fmtid((3,`=`r_v'+1'),(1,`m_v'),assertlist_all_others)		
-					
 		* Highlight the correct values yellow
 		if "`highlight'"!="0" {
 		
@@ -953,10 +988,13 @@ program define format_sheet_v15
 			}
 		}
 		
-		* If the sheet is Assertlist_Summary, we want to make 4 columns center aligned
-		if "`sheet'" == "Assertlist_Summary" {
-			foreach v in 1 4 5 6 {
-				mata: b.set_horizontal_align((2,`r_v'),`v',"center")
+		* Hide columns the user does not need when SIMPLIFY is specified
+		if "`simplify'" != "" & "`sheet'" == "Assertlist_Summary" {
+			foreach v in 7 9 10 11 {
+				mata format_hide_`v' = b.add_fmtid()
+				mata: b.fmtid_set_column_width(format_hide_`v',`v',`v',0)
+			
+				mata: b.set_fmtid((1,`r_v'),`v',format_hide_`v')
 			}
 		}
 

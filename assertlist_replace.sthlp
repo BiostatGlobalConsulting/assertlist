@@ -7,7 +7,8 @@
 {title:Title}
 
 {phang}
-{bf:assertlist_replace} {hline 2} Pulls all populated corrected variable values from {it:fix} worksheets within an {help assertlist} spreadsheet and puts them in a .do file as replace statements.
+{bf:assertlist_replace} {hline 2} Pulls all populated corrected variable values from {it:fix} worksheets within an {help assertlist} spreadsheet and puts them in a .do file as replace
+statements.
 
 {marker syntax}{...}
 {title:Syntax}
@@ -26,7 +27,8 @@
 {title:Description}
 
 {pstd} {cmd:assertlist_replace} is a companion for the {help assertlist} or {help assertlist_cleanup} commands. {cmd:assertlist} lists observations that contradict an 
-	assert command and provides details around WHICH rows failed the assertion, and HOW. {cmd:assertlist_cleanup} takes the excel output from {cmd:assertlist} and adds user friendly column titles and formatting.{p_end}
+	assert command and provides details around WHICH rows failed the assertion, and HOW. {cmd:assertlist_cleanup} takes the excel output from {cmd:assertlist} and adds user friendly
+column titles and formatting.{p_end}
 
 {pstd} {cmd: assertlist_replace} is to be used after the user has reviewed each failed assertion and added the appropriate values to the {it:correct} columns in the 
 	{cmd:assertlist} or {cmd: assertlist_cleanup} excel file. This program then puts each populated value in a replace statement from all {help assertlist##fix:FIX} tabs 
@@ -35,7 +37,8 @@
 
 {pstd} {cmd: assertlist_replace} also looks across all tabs for duplicate and conflicting values based on the {help assertlist##idlist:IDLIST} provided in the original assertlist command. 
 	Duplicate statements are noted above the replace command so if a value needs to be changed the user knows how many other lines will also need to be updated. 
-	Conflicting statements are commented out and put at the bottom of the .do file for review. The user will need to review each line and select the appropriate value by removing the {bf:*} before the replace statement.
+	Conflicting statements are commented out and put at the bottom of the .do file for review. The user will need to review each line and select the appropriate value by removing the
+{bf:*} before the replace statement.
 	{p_end} 
 {pstd} {cmd:assertlist_replace} can only be used if the {help assertlist##excel:EXCEL} and {help assertlist##fix:FIX} options were specified while running {cmd:assertlist}. 
 	If the output file does not exist, the program will exit immediately. 
@@ -44,7 +47,20 @@
 {pstd} It is important to note that {cmd:assertlist_replace} ignores all empty columns. To change a value to {it:missing} 
 	populate the appropriate cell in the excel file with {bf:"!MISSING!"}. This should be used for both string and numeric variables. 
 	{cmd:assertlist_replace} will maintain the original variable value type. {p_end}
+
+{pstd} Each replace statement finds its row with the {help assertlist##idlist:IDLIST} variables. If {cmd:assertlist} was run without {cmd:IDLIST}, 
+the statement uses the row number, as in {cmd:if _n == 5}. In that case {cmd:DATASET1} must have the same rows in the same order 
+as the dataset that was in memory when {cmd:assertlist} ran. The .do file repeats this warning. {p_end}
+
+{pstd} You can add a row to a {it:fix} sheet by hand. Fill in the {cmd:IDLIST} variables, the name of the variable and the correct value. 
+If you leave the value type blank, {cmd:assertlist_replace} looks it up in {cmd:DATASET1}. If you do not specify {cmd:DATASET1}, 
+or the program cannot find the file or the variable, fill in the value type yourself for a string variable, such as {cmd:str10}. 
+Otherwise the replace statement will not have quotation marks. {p_end}
+
+{pstd} The dataset in memory is not changed. {p_end}
 	   
+{pstd} {cmd:assertlist_replace} requires Stata 16 or later. {p_end}
+
 {hline}
 
 {title:Required Input} 
@@ -66,7 +82,8 @@
 {marker comments}
 {pstd} {bf:COMMENTS} - Additional notes user would like added to the top of the .do file.{p_end}
 {marker dataset1}
-{pstd} {bf:DATASET1} - Name of the original dataset used with {cmd:assertlist} command. This is auto-populated into a {cmd:use} command in the .do file above the replace statements.{p_end}
+{pstd} {bf:DATASET1} - Name of the original dataset used with {cmd:assertlist} command. This is auto-populated into a {cmd:use} command in the .do file above the replace statements.
+It is also used to look up the value type for rows you add by hand.{p_end}
 {pmore} {it:*See {help assertlist_replace##note:NOTE} for additional information regarding {cmd:DATASET1}.} {p_end} 
 {marker dataset2}
 {pstd} {bf:DATASET2} - Name for the new dataset that will contain the changes from the replace commands. If not populated, default value is {bf:dataset_with_replaced_values}. {p_end}
