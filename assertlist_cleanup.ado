@@ -1,4 +1,4 @@
-*! assertlist_cleanup version 1.22 - Biostat Global Consulting - 2026-12-22
+*! assertlist_cleanup version 1.23 - Biostat Global Consulting - 2026-12-22
 
 * This program can be used after assertlist to cleanup the column
 * names and make them more user friendly
@@ -75,6 +75,9 @@
 *										Column names are written all at once. Version 1.21 was slow with many columns
 *										FORMAT gives Excel's text format to the yellow cells of string variables, so 0005 stays 0005
 *										Columns that the user added keep their names, and keep their format on FIX sheets
+* 2026-12-22	1.23	Claude for D Rhoda	IDSORT keeps every digit of numeric IDs. Before, an ID such as 1.1 stored as float
+*										changed slightly, so assertlist_replace could not find the row
+*										Corrected a comment
 *******************************************************************************
 *
 * Contact Dale Rhoda (Dale.Rhoda@biostatglobal.com) with comments & suggestions.
@@ -285,19 +288,31 @@ program define assertlist_cleanup_idsort
 		* Double check that IDlist provided is the same as previously used
 		* First list the columns that hold text in the sheet; these must not be destringed,
 		* or string IDs such as 0003 would become 3
-		preserve
-		import excel using "`excel'.xlsx", sheet("`sheet'") firstrow clear
-		assertlist_cleanup_names, sheet(`sheet')
-		ds, has(type string)
-		local textcols `r(varlist)'
-		restore
+		tempname typed
+		frame create `typed'
+		frame `typed' {
+			import excel using "`excel'.xlsx", sheet("`sheet'") firstrow clear
+			assertlist_cleanup_names, sheet(`sheet')
+			ds, has(type string)
+			local textcols `r(varlist)'
+		}
 		local e
 		foreach v of varlist * {
 			if strpos("`e'","_al_assertion_syntax")==0  {
 				local e `e' `v' 
-				if !`: list v in textcols' capture destring `v', replace
+				if !`: list v in textcols' {
+					capture destring `v', replace
+					* The sheet in memory was imported as text, which can have fewer digits than the cells
+					* Use the numbers in the cells, or a float ID such as 1.1 would no longer match
+					capture confirm numeric variable `v'
+					if _rc == 0 {
+						recast double `v'
+						mata: assertlist_cleanup_numbers("`typed'", "`v'")
+					}
+				}
 			}
 		}
+		frame drop `typed'
 				
 		* Determine the number of words in previous IDlist
 		* Need to subtract 1 as _al_assertion_syntax is included in list
@@ -610,7 +625,7 @@ end
 
 ********************************************************************************
 ********************************************************************************
-******					Write text to one cell of row 1					   *****
+******					Write the column names in row 1					   *****
 ********************************************************************************
 ********************************************************************************
 * This is used in place of putexcel, because putexcel set would replace the workbook that
@@ -659,5 +674,25 @@ void assertlist_cleanup_textcells(class xl scalar b, real scalar first, real sca
 			start = 0
 		}
 	}
+}
+end
+
+********************************************************************************
+********************************************************************************
+******			Copy a numeric variable from another frame				   *****
+********************************************************************************
+********************************************************************************
+version 16
+mata:
+void assertlist_cleanup_numbers(string scalar fromframe, string scalar name)
+{
+	string scalar	current
+	real colvector	x
+
+	current = st_framecurrent()
+	st_framecurrent(fromframe)
+	x = st_data(., name)
+	st_framecurrent(current)
+	st_store(., name, x)
 }
 end

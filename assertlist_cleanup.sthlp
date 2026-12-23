@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 1.22 22Dec2026}{...}
+{* *! version 1.23 22Dec2026}{...}
 {vieweralsosee "[D] assert" "mansection D assert"}{...}
 {viewerjumpto "Syntax" "assertlist_cleanup##syntax"}{...}
 {viewerjumpto "Description" "assertlist_cleanup##description"}{...}
@@ -57,6 +57,8 @@ they keep their names. {p_end}
 
 {pmore}	This option preserves the original {cmd:assertlist} Excel file and makes all changes to a copied version saved as {cmd:NAME}.{p_end}	 
 {pmore} {it:*See {help assertlist_cleanup##note:NOTE} for additional information regarding {cmd:NAME}.} {p_end}
+
+{pmore} {bf:Note: If a file named NAME already exists, it is replaced, including any corrections that someone has typed in it.} {p_end}
 
 {pmore} {bf:Note: If NAME is not specified, the original Excel file is overwritten with new column names.} {p_end}
 

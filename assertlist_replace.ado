@@ -1,4 +1,4 @@
-*! assertlist_replace version 1.10 - Biostat Global Consulting - 2026-12-22
+*! assertlist_replace version 1.11 - Biostat Global Consulting - 2026-12-22
 * This program can be used after assertlist and assertlist_cleanup to pull the 
 * replace statements from the Excel file and put them in a .do file.
 
@@ -90,6 +90,11 @@
 *										Text can contain line breaks
 *										COMMENTS, DATE and REVIEWER can contain quotation marks
 *										Exit if DATASET1 and DATASET2 are the same
+* 2026-12-22	1.11	Claude for D Rhoda	Corrected comments, and the grammar of two lines in the .do file
+*										A corrected value cell with only spaces is treated as empty. Before, a text
+*										variable was set to spaces
+*										If an ID cell is empty, the row is found with missing(), because the cell is empty
+*										for .a to .z as well as for .
 *******************************************************************************
 *
 * Contact Dale Rhoda (Dale.Rhoda@biostatglobal.com) with comments & suggestions.
@@ -367,11 +372,13 @@ program assertlist_replace_cleanup
 		local corrected_vars = substr("`corrected_vars'",1,length("`corrected_vars'")-2)
 		gen no_var = `corrected_vars' //if have_corrected_value == 1
 
-		* Now we can put them into three different categories
+		* Now we can put them into different categories
+		* 0 no corrected value
 		* 1 have all the required variables
-		* 2 missing id 
-		* 3 missing var
-		* 4 missing id and var
+		* 2 row added by the user, have all the required variables
+		* 3 missing id 
+		* 4 missing var
+		* 5 missing id and var
 
 		gen status = 0 if have_corrected_value == 0
 		replace status = 1 if have_corrected_value == 1
@@ -391,7 +398,7 @@ program assertlist_replace_cleanup
 			replace _al_var_`i' = "<ADD VAR NAME HERE>" if missing(_al_var_`i') & !missing(_al_correct_var_`i') & inlist(status,4,5)
 		}
 		
-		* Replace the ID list with <ADD ID AVLUE HERE> if missing but has corrected value
+		* Replace the ID list with <ADD ID VALUE HERE> if missing but has corrected value
 		foreach v in `idlist' {
 			if "`=substr("`:type `v''",1,3)'"=="str"  replace `v' = "<ADD ID VALUE HERE>" if missing(`v') & inlist(status,3,5)
 		}
@@ -503,7 +510,9 @@ program assertlist_pop_replace_statement
 					assertlist_replace_exact `id'[`i']
 					local idname `id'
 					if "`id'" == "_al_obs_number" local idname _n
-					replace idlist = idlist + " " + "`idname'" + " == " + "`exact'" + " &" in `i'
+					* The cell is empty for ., .a and all other missing values, so find any of them
+					if missing(`id'[`i']) 	replace idlist = idlist + " " + "missing(`idname')" + " &" in `i'
+					else 					replace idlist = idlist + " " + "`idname'" + " == " + "`exact'" + " &" in `i'
 				}
 			}
 			replace idlist = substr(idlist[`i'],1,length(idlist[`i'])-1) in `i'
@@ -526,7 +535,7 @@ program assertlist_pop_replace_statement
 			tempvar code
 			assertlist_replace_quote _al_correct_var_`i' `code'
 
-			* Try to remove the line by line replace statements
+			* Write one replace statement for each corrected value
 			* The corrected values are all text here, so only the type of the variable matters
 			forvalues n = 1/`=_N' {
 				if !missing(_al_correct_var_`i'[`n']) {
@@ -609,6 +618,10 @@ program assertlist_replace_cells
 				}
 				
 				mata: assertlist_replace_read("`excel'.xlsx", "`sheet'", `col', "_al_cell_kind_`k'", "_al_cell_ms_`k'", "`number'", "`shown'")
+				
+				* A cell that holds only spaces is treated as empty
+				replace _al_cell_kind_`k' = "" if _al_cell_kind_`k' == "s" & ustrtrim(`text') == ""
+				replace `text' = "" if ustrtrim(`text') == ""
 				
 				* Write numbers without rounding. This is the same rule as in assertlist_replace_exact
 				gen `numtext' = string(`number', "%21.0g") if !missing(`number')
@@ -936,7 +949,8 @@ syntax , EXCEL(string asis) [ DOfile(string asis) COMMENTS(string asis) ///
 			qui count if missing(tifn)
 			local no_corrections = r(N)
 			if `no_corrections' > 0 {
-				file write replacement "* There are `no_corrections' corrected values that could not be used because all the required information was not provided."_n
+				if `no_corrections' == 1 file write replacement "* There is 1 corrected value that could not be used because all the required information was not provided."_n
+				else file write replacement "* There are `no_corrections' corrected values that could not be used because all the required information was not provided."_n
 				file write replacement " " _n
 			}
 			file write replacement "* Review each line and uncomment the replace statement with the correct value." _n
@@ -999,7 +1013,8 @@ program assertlist_replace_commands
 				local no = `r(N)'
 				if `no' > 0 {
 					file write replacement "********************************************************************************" _n
-					file write replacement `"* `r(N)' corrected values could not be used because not all the required information was provided: "' _n		
+					if `no' == 1 file write replacement "* 1 corrected value could not be used because not all the required information was provided: " _n		
+					else file write replacement "* `no' corrected values could not be used because not all the required information was provided: " _n		
 					file write replacement " " _n
 				}
 				

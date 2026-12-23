@@ -1,4 +1,4 @@
-*! assertlist_export_ids version 1.10 - Biostat Global Consulting - 2026-12-22
+*! assertlist_export_ids version 1.11 - Biostat Global Consulting - 2026-12-22
 
 * This program can be used after assertlist or assertlist_cleanup to grab the list of IDs
 * that failed all assertions in a spreadsheet and export to single tab.
@@ -44,6 +44,7 @@
 *										Corrected typos
 *										Reads the new column name Assertion Syntax as well as Assertion Syntax That Failed
 * 2026-12-22	1.10	Claude for D Rhoda	Column names are written all at once
+* 2026-12-22	1.11	Claude for D Rhoda	Corrected a comment
 *******************************************************************************
 *
 * Contact Dale Rhoda (Dale.Rhoda@biostatglobal.com) with comments & suggestions.
@@ -355,7 +356,7 @@ end
 
 ********************************************************************************
 ********************************************************************************
-******					Write text to one cell of row 1					   *****
+******					Write the column names in row 1					   *****
 ********************************************************************************
 ********************************************************************************
 * This is used in place of putexcel, because putexcel set would replace the workbook that
