@@ -1,4 +1,4 @@
-*! assertlist_replace version 1.09 - Biostat Global Consulting - 2026-12-22
+*! assertlist_replace version 1.10 - Biostat Global Consulting - 2026-12-22
 * This program can be used after assertlist and assertlist_cleanup to pull the 
 * replace statements from the Excel file and put them in a .do file.
 
@@ -79,6 +79,17 @@
 *										Renamed the postfile handle mkt to al_post_handle
 *										Corrected typos
 *										Reads the new column name Assertion Syntax as well as Assertion Syntax That Failed
+* 2026-12-22	1.10	Claude for D Rhoda	Typed dates are read correctly whatever their Excel date format. Version 1.09 read only
+*										the formats that are built into Excel, and used Excel's own number for the others
+*										A time without a date is commented out, with the reason
+*										Cells are read all at once. Version 1.09 was slow with many corrections
+*										Only the columns before the assertion are IDs, so the user can add columns for notes
+*										A date typed for a numeric variable that is not a date is commented out, with the reason
+*										A note is added if Excel stored a number for a string variable, or for a string ID in a
+*										row added by the user, because zeros at the beginning are lost
+*										Text can contain line breaks
+*										COMMENTS, DATE and REVIEWER can contain quotation marks
+*										Exit if DATASET1 and DATASET2 are the same
 *******************************************************************************
 *
 * Contact Dale Rhoda (Dale.Rhoda@biostatglobal.com) with comments & suggestions.
@@ -109,6 +120,23 @@ program define assertlist_replace
 	forvalues i = 1/2 {
 		if lower(substr("`dataset`i''",-4,.)) == ".dta"  ///
 			local dataset`i' `=substr("`dataset`i''",1,length("`dataset`i''")-4)'
+	}
+	
+	* The .do file saves DATASET2, so it must not be the same file as DATASET1
+	if "`dataset1'" != "" {
+		local file1 `dataset1'
+		local file2 `dataset2'
+		if "`file2'" == "" local file2 dataset_with_replaced_values
+		forvalues i = 1/2 {
+			local file`i' = lower(subinstr("`file`i''",char(92),"/",.))
+			if !regexm("`file`i''","^([a-z]:)?/") local file`i' = lower(subinstr("`c(pwd)'",char(92),"/",.)) + "/" + "`file`i''"
+			local file`i' = subinstr("`file`i''","/./","/",.)
+		}
+		if "`file1'" == "`file2'" {
+			noi di as error "DATASET2 cannot be the same as DATASET1, because the .do file would replace the original dataset."
+			noi di as error "Exiting program..."
+			exit 99
+		}
 	}
 	
 	* Make sure file provided exists
@@ -181,6 +209,8 @@ program define assertlist_replace
 			
 			qui count if strpos(comment,"* Not used:") == 1
 			if r(N) > 0 noi di as error "`r(N)' corrected value(s) could not be used. They are commented out in the .do file, with the reason."
+			qui count if strpos(comment,"* Check:") == 1
+			if r(N) > 0 noi di as error "`r(N)' corrected value(s) should be checked, because Excel stored a number for text. Look for Check in the .do file."
 			
 			* Identify duplicates and conflicts
 			assertlist_replace_conflict, fixdata(`fix')
@@ -272,8 +302,12 @@ program assertlist_replace_cleanup
 		
 		* Create a local to grab the id variables
 		local idlist
+		* They are the columns before the assertion. Drop any others, such as notes added by the user
+		local beforeassertion 1
 		foreach v of varlist * {
-			if strpos("`v'","_al_") == 0 local idlist `idlist' `v' 
+			if "`v'" == "_al_assertion_syntax" local beforeassertion 0
+			if strpos("`v'","_al_") == 0 & `beforeassertion' == 1 local idlist `idlist' `v' 
+			if strpos("`v'","_al_") == 0 & `beforeassertion' == 0 drop `v'
 		}
 		* If assertlist was run without IDLIST, the row number identifies the row
 		if "`idlist'" == "" local idlist _al_obs_number
@@ -424,6 +458,11 @@ program assertlist_replace_cleanup
 					local ok 0
 				}
 
+				* Excel may have removed zeros from the beginning
+				if `ok' == 1 & missing(_al_check_sequence[`i']) & _al_idnumber[`i'] != "" ///
+					local comment "* Check: Excel stored a number for `=_al_idnumber[`i']'. If it should begin with 0, type it again as text."
+				if `ok' == 1 & _al_check_`n'[`i'] != "" local comment "`=_al_check_`n'[`i']'"
+
 				if `"`=_al_replace_var_`n'[`i']'"' != "" ///
 					post al_post_handle (`"`sheet'"') (`sheetnum') (`i') (`n') (`"`tifvar' `=tif[`i']'"') ///
 					(`"`=_al_replace_var_`n'[`i']' `=tif[`i']'"') (`"`=_al_assertion_syntax[`i']'"') ///
@@ -497,7 +536,7 @@ program assertlist_pop_replace_statement
 					}
 					else {
 						* Variable being replaced is Numeric, or a String set to missing
-						replace _al_replace_var_`i' = "replace `=_al_var_`i'[`n']' = " + _al_correct_var_`i'[`n'] + " " in `n'
+						replace _al_replace_var_`i' = "replace `=_al_var_`i'[`n']' = " + subinstr(subinstr(_al_correct_var_`i'[`n'],char(10)," ",.),char(13)," ",.) + " " in `n'
 					}
 				}		
 			}
@@ -515,18 +554,38 @@ end
 * import excel gives a column one type. If the column holds a date and other values,
 * either the date or the other values are changed. So read the type of each cell.
 * Each correction column becomes text. Two variables are added for each column:
-* 	_al_cell_kind_#		d date, t date and time, n number, s text
+* 	_al_cell_kind_#		d date, t date and time, h time without a date, n number, s text
 * 	_al_cell_ms_#		date and time as a Stata %tc value
 program assertlist_replace_cells
 
 	syntax , EXCEL(string asis) SHEET(string asis)
 
 	qui {
+		* Import the sheet again as text. There a date is shown as a date and a number as a number
+		tempname shown
+		frame create `shown'
+		frame `shown': import excel "`excel'.xlsx", sheet("`sheet'") firstrow clear allstring
+
+		* Note the text IDs for which Excel stored a number
+		gen _al_idnumber = ""
+		local beforeassertion 1
+		
 		local col 0
 		local k 0
 		foreach v of varlist * {
 			local ++col
 			local label : var label `v'
+			if inlist("`label'","_al_assertion_syntax","Assertion Syntax","Assertion Syntax That Failed") local beforeassertion 0
+			if `beforeassertion' == 1 & "`=substr("`:type `v''",1,3)'" == "str" & substr("`v'",1,4) != "_al_" & ///
+				!inlist("`label'","Assertion Sequence Number","Number of Variables Checked in Assertion","Observation Number in Dataset") {
+				tempvar idkind idms idnum
+				gen `idkind' = " "
+				gen double `idms' = .
+				gen double `idnum' = .
+				mata: assertlist_replace_read("`excel'.xlsx", "`sheet'", `col', "`idkind'", "`idms'", "`idnum'", "`shown'")
+				replace _al_idnumber = "`v'" if `idkind' == "n"
+				drop `idkind' `idms' `idnum'
+			}
 			if strpos("`label'", "Blank Space") > 0 | strpos("`label'", "_al_correct") > 0 {
 				local ++k
 				tempvar text number numtext
@@ -549,7 +608,7 @@ program assertlist_replace_cells
 					replace _al_cell_kind_`k' = "n" if !missing(`number')
 				}
 				
-				mata: assertlist_replace_read("`excel'.xlsx", "`sheet'", `col', "_al_cell_kind_`k'", "_al_cell_ms_`k'", "`number'")
+				mata: assertlist_replace_read("`excel'.xlsx", "`sheet'", `col', "_al_cell_kind_`k'", "_al_cell_ms_`k'", "`number'", "`shown'")
 				
 				* Write numbers without rounding. This is the same rule as in assertlist_replace_exact
 				gen `numtext' = string(`number', "%21.0g") if !missing(`number')
@@ -560,6 +619,7 @@ program assertlist_replace_cells
 				replace `text' = `numtext' if _al_cell_kind_`k' == "n"
 				replace `text' = string(_al_cell_ms_`k',"%tcDDmonCCYY") if _al_cell_kind_`k' == "d"
 				replace `text' = string(_al_cell_ms_`k',"%tcDDmonCCYY_HH:MM:SS") if _al_cell_kind_`k' == "t"
+				replace `text' = string(_al_cell_ms_`k',"%tcHH:MM:SS") if _al_cell_kind_`k' == "h"
 				
 				label var `text' "`label'"
 				order `text', before(`v')
@@ -567,6 +627,7 @@ program assertlist_replace_cells
 				rename `text' `v'
 			}
 		}
+		frame drop `shown'
 	}
 
 end
@@ -581,7 +642,7 @@ end
 *
 * The unit of the variable (days or milliseconds) comes from its format in DATASET1. If
 * DATASET1 is not specified, it comes from the way assertlist wrote the original value.
-* _al_reason_# says why a corrected value cannot be used.
+* _al_reason_# says why a corrected value cannot be used. _al_check_# is a note for the user.
 program assertlist_replace_dates
 
 	syntax , NUM(int) [DATASET1(string asis)]
@@ -593,6 +654,7 @@ program assertlist_replace_dates
 		
 		forvalues i = 1/`num' {
 			gen _al_reason_`i' = ""
+			gen _al_check_`i' = ""
 			forvalues n = 1/`=_N' {
 				if !missing(_al_correct_var_`i'[`n']) {
 				
@@ -633,9 +695,12 @@ program assertlist_replace_dates
 					local reason
 					
 					if substr("`vartype'",1,3) == "str" {
-						if inlist("`kind'","d","t") local reason Excel stored this value as a date, but the variable holds text. Format the cell as text and type it again.
+						if inlist("`kind'","d","t","h") local reason Excel stored this value as a date, but the variable holds text. Format the cell as text and type it again.
+						if "`kind'" == "n" replace _al_check_`i' = "* Check: Excel stored this value as a number. If it should begin with 0, type it again as text." in `n'
 					}
 					else {
+						if "`kind'" == "h" local reason A time was typed without a date.
+						
 						* A date typed as text is clear if the month is in letters
 						* If it is all numbers it is not clear, and Stata would divide
 						if "`kind'" == "s" {
@@ -659,6 +724,9 @@ program assertlist_replace_dates
 							}
 							else if "`unit'" == "other" {
 								local reason A date was typed, but the variable does not count days. Type the number that Stata uses.
+							}
+							else if "`unit'" == "none" {
+								local reason Excel stored this value as a date, but the variable does not have a date format. Type the value again as a number.
 							}
 							else if "`unit'" == "unknown" & "`kind'" == "d" & "`vartype'" == "double" {
 								local reason The variable may hold a date, or a date with a time. Specify DATASET1 so the program can look it up.
@@ -692,7 +760,8 @@ end
 ******				Write text so that Stata reads it correctly			   *****
 ********************************************************************************
 ********************************************************************************
-* Quotation marks, ` and $ have a special meaning inside a .do file, so write them as char().
+* Quotation marks, ` and $ have a special meaning inside a .do file, and a line break would end
+* the statement, so write them as char().
 * For example, 6" pipe is written as "6" + char(34) + " pipe"
 program assertlist_replace_quote
 
@@ -702,6 +771,8 @@ program assertlist_replace_quote
 	gen `new' = subinstr(`old', char(34), char(1), .)
 	replace `new' = subinstr(`new', char(96), `q' + " + char(96) + " + `q', .)
 	replace `new' = subinstr(`new', char(36), `q' + " + char(36) + " + `q', .)
+	replace `new' = subinstr(`new', char(10), `q' + " + char(10) + " + `q', .)
+	replace `new' = subinstr(`new', char(13), `q' + " + char(13) + " + `q', .)
 	replace `new' = subinstr(`new', char(1),  `q' + " + char(34) + " + `q', .)
 	replace `new' = `q' + `new' + `q'
 
@@ -798,9 +869,9 @@ syntax , EXCEL(string asis) [ DOfile(string asis) COMMENTS(string asis) ///
 		file write replacement " " _n
 		
 		* Add Date and Reviewer if provided
-		if "`date'" != "" | "`reviewer'"!="" 	file write replacement "* These changes were reviewed: " _n
-		if "`date'"!="" 						file write replacement "* On Date: `date'" _n
-		if "`reviewer'"!=""						file write replacement "* By: `reviewer'" _n
+		if `"`date'"' != "" | `"`reviewer'"'!="" 	file write replacement "* These changes were reviewed: " _n
+		if `"`date'"'!="" 						file write replacement `"* On Date: `date'"' _n
+		if `"`reviewer'"'!=""						file write replacement `"* By: `reviewer'"' _n
 		
 		file write replacement " " _n
 		
@@ -828,7 +899,9 @@ syntax , EXCEL(string asis) [ DOfile(string asis) COMMENTS(string asis) ///
 		file write replacement " " _n
 	
 		* Add the comments if provided
-		if "`comments'"!="" 	{
+		if `"`comments'"'!="" 	{
+			* Set quotation marks aside while the comments are split into lines
+			local comments = subinstr(`"`comments'"',char(34),char(1),.)
 			local c `=wordcount("`comments'")'
 		
 			* split up the comments so that they are not too long in the .DO file
@@ -840,8 +913,9 @@ syntax , EXCEL(string asis) [ DOfile(string asis) COMMENTS(string asis) ///
 					local comments`i' `comments`i'' ``n''  
 				}
 				
-				if `i'==1 	file write replacement "* Additional Comments: `comments1'" _n
-				else 		file write replacement "* `comments`i''" _n
+				local comments`i' = subinstr("`comments`i''",char(1),char(34),.)
+				if `i'==1 	file write replacement `"* Additional Comments: `comments1'"' _n
+				else 		file write replacement `"* `comments`i''"' _n
 			}
 		}
 			
@@ -994,34 +1068,46 @@ end
 version 16
 mata:
 void assertlist_replace_read(string scalar file, string scalar sheet, real scalar col,
-	string scalar kind, string scalar ms, string scalar number)
+	string scalar kind, string scalar ms, string scalar number, string scalar textframe)
 {
 	class xl scalar		b
-	string colvector	type
-	real scalar			i, x
+	string colvector	type, shown
+	string scalar		current
+	real colvector		x
+	real scalar			i, t
 
 	b = xl()
 	b.load_book(file)
 	b.set_sheet(sheet)
 	type = b.get_cell_type((2, st_nobs()+1), col)
+	x = b.get_number((2, st_nobs()+1), col)
+	b.close_book()
+
+	// The sheet as text. This is needed because get_cell_type() says "numeric" for a date
+	// if the date format is not one that is built into Excel, such as dd/mm/yyyy
+	// With set dp comma, a number such as 1.5 is shown as 1,5
+	current = st_framecurrent()
+	st_framecurrent(textframe)
+	shown = st_sdata(., col)
+	st_framecurrent(current)
+
 	for (i = 1; i <= st_nobs(); i++) {
-		if (type[i] == "date" | type[i] == "datetime") {
-			// Excel counts days from 31dec1899 and has a day 29feb1900 that did not exist
-			x = b.get_number(i+1, col)
-			x = round((x - 21916 + (x < 60)) * 86400000)
-			st_store(i, ms, x)
-			st_sstore(i, kind, (mod(x, 86400000) == 0 ? "d" : "t"))
-		}
-		else if (type[i] == "numeric") {
-			st_store(i, ms, .)
-			st_store(i, number, b.get_number(i+1, col))
-			st_sstore(i, kind, "n")
-		}
-		else if (type[i] == "string") {
+		if (type[i] == "string") {
 			st_store(i, ms, .)
 			st_sstore(i, kind, "s")
 		}
+		else if (x[i] < . & shown[i] != "" & strtoreal(subinstr(shown[i], ",", ".")) >= .) {
+			// Excel counts days from 31dec1899 and has a day 29feb1900 that did not exist
+			t = round((x[i] - 21916 + (x[i] < 60)) * 86400000)
+			st_store(i, ms, t)
+			st_store(i, number, .)
+			st_sstore(i, kind, (x[i] < 1 ? "h" : (mod(t, 86400000) == 0 ? "d" : "t")))
+		}
+		else if (x[i] < .) {
+			st_store(i, ms, .)
+			st_store(i, number, x[i])
+			st_sstore(i, kind, "n")
+		}
 	}
-	b.close_book()
 }
 end

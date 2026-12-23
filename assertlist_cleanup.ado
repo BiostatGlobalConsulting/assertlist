@@ -1,4 +1,4 @@
-*! assertlist_cleanup version 1.21 - Biostat Global Consulting - 2026-12-22
+*! assertlist_cleanup version 1.22 - Biostat Global Consulting - 2026-12-22
 
 * This program can be used after assertlist to cleanup the column
 * names and make them more user friendly
@@ -70,6 +70,11 @@
 *										Corrected typos
 *										Changed the column name Assertion Syntax That Failed to Assertion Syntax, because the
 *										summary sheet also lists assertions that passed. Files with the old name still work
+* 2026-12-22	1.22	Claude for D Rhoda	Dates typed as corrections are kept whatever their Excel date format. Version 1.21
+*										kept only those with a built-in format
+*										Column names are written all at once. Version 1.21 was slow with many columns
+*										FORMAT gives Excel's text format to the yellow cells of string variables, so 0005 stays 0005
+*										Columns that the user added keep their names, and keep their format on FIX sheets
 *******************************************************************************
 *
 * Contact Dale Rhoda (Dale.Rhoda@biostatglobal.com) with comments & suggestions.
@@ -192,23 +197,29 @@ program define assertlist_cleanup
 		
 				* Remove _al from var names
 				local n 1
+				local lastcolumn 0
 
 				noi di as text "Renaming variables and formatting columns..."
 				foreach v of varlist * {
 					
 					if "`v'" == "_al_correct_var_1" local highlight highlight(`n')
+					if substr("`v'",1,4) == "_al_" local lastcolumn `n'
 					
 					* Rename all the variables
 					assertlist_cleanup_rename, excel(`excel') sheet(`sheet') n(`n') ///
 						max(`max') var(`v') passthrough(`passthrough') hide(`hide') rows(`rows') `format'
 								
+					* IDSORT writes the sheet again, so then every name has to be written
+					if "`idsort'" != "" local skip`n' 0
+					
 					local ++n
 				}
+				mata: assertlist_cleanup_header("`excel'.xlsx", "`sheet'", `=`n'-1')
 			}
 			
 			* Format header row for each tab
 			if "`format'" != "" assertlist_cleanup_format_header, excel(`excel') sheet(`sheet') ///
-				passthrough(`passthrough') hide(`hide') `simplify' `highlight'
+				passthrough(`passthrough') hide(`hide') `simplify' `highlight' lastcolumn(`lastcolumn')
 		}
 	}
 
@@ -342,7 +353,13 @@ syntax  , EXCEL(string asis) SHEET(string asis) N(int) MAX(int) VAR(varlist) ///
 
 		drop `len'
 					
+		* A column that assertlist did not name keeps the name it has in the sheet
+		local skip 0
 		local header `=subinstr("`v'","_al_","",1)'
+		if substr("`v'",1,4) != "_al_" {
+			local skip 1
+			local header : variable label `v'
+		}
 			
 		if "`v'"=="_al_check_sequence" 	local header Assertion Sequence Number 
 		if "`v'"=="_al_obs_number" 		local header Observation Number in Dataset 
@@ -378,10 +395,11 @@ syntax  , EXCEL(string asis) SHEET(string asis) N(int) MAX(int) VAR(varlist) ///
 		}
 		
 		* also create local with max of variable name
-		local m`n'2 =length("`header'")
+		local m`n'2 =length(`"`macval(header)'"')
 							
 		* Put the new variable name into excel file
-		mata: assertlist_cleanup_header("`excel'.xlsx", "`sheet'", `n', "`header'")
+		c_local head`n' `"`macval(header)'"'
+		c_local skip`n' `skip'
 
 		if "`hide_var'"=="yes" local hide `hide' `n' 
 		
@@ -403,7 +421,7 @@ end
 
 program define assertlist_cleanup_format_header
 
-	syntax , EXCEL(string asis) SHEET(string asis) PASSTHROUGH(string asis) HIDE(string asis) [SIMPLIFY HIGHLIGHT(integer 0)]
+	syntax , EXCEL(string asis) SHEET(string asis) PASSTHROUGH(string asis) HIDE(string asis) [SIMPLIFY HIGHLIGHT(integer 0) LASTCOLUMN(integer 0)]
 	
 	* Format the width of each column
 	* use mata to populate table formatting
@@ -421,6 +439,9 @@ program define assertlist_cleanup_format_header
 						
 		local m_v=`=r(k)'
 		local r_v=`=r(N)'
+		
+		* On a FIX sheet, do not format columns that the user added on the right
+		if `highlight' != 0 & `lastcolumn' > 0 local m_v `lastcolumn'
 		
 		local i 1
 		foreach v of varlist * {
@@ -470,8 +491,14 @@ program define assertlist_cleanup_format_header
 			mata format_highlight = al_b.add_fmtid()
 			mata: al_b.fmtid_set_fill_pattern(format_highlight, "solid","yellow")
 
+			* The same for string variables, but with Excel's text format
+			mata format_highlight_text = al_b.add_fmtid()
+			mata: al_b.fmtid_set_fill_pattern(format_highlight_text, "solid","yellow")
+			mata: al_b.fmtid_set_number_format(format_highlight_text, "text")
+
 			forvalues v = `highlight'(4)`m_v' {
 				mata: al_b.set_fmtid((2,`=`r_v'+1'),`v', format_highlight)
+				mata: assertlist_cleanup_textcells(al_b, 2, `v', format_highlight_text)
 			}
 		}
 	
@@ -534,9 +561,10 @@ syntax  , EXCEL(string asis) SHEET(string asis) [FORMAT]
 				local header Assertion Tag or Syntax for `i'`abbreviation' Failed Assertion
 			}
 			
-			mata: assertlist_cleanup_header("`excel'.xlsx", "`sheet'", `n', "`header'")
+			local head`n' `header'
 			local ++n
 		}
+		mata: assertlist_cleanup_header("`excel'.xlsx", "`sheet'", `=`n'-1')
 	}
 end
 
@@ -550,8 +578,9 @@ mata:
 void assertlist_cleanup_dates(string scalar file, string scalar sheet, real scalar rows, real scalar cols)
 {
 	class xl scalar		b
-	string matrix		type
+	string colvector	type, shown
 	string scalar		header
+	real colvector		number
 	real scalar			i, j, x
 
 	b = xl()
@@ -562,13 +591,17 @@ void assertlist_cleanup_dates(string scalar file, string scalar sheet, real scal
 		header = b.get_string(1, j)
 		if (strpos(header, "Blank Space for User") == 0 & strpos(header, "_al_correct_var_") == 0) continue
 		type = b.get_cell_type((2, rows), j)
-		for (i = 2; i <= rows; i++) {
-			if (type[i-1] == "date" | type[i-1] == "datetime") {
-				// Excel counts days from 31dec1899 and has a day 29feb1900 that did not exist
-				x = b.get_number(i, j)
-				x = round((x - 21916 + (x < 60)) * 86400000)
-				b.put_string(i, j, strofreal(x, (mod(x, 86400000) == 0 ? "%tcDD/Mon/CCYY" : "%tcDD/Mon/CCYY_HH:MM:SS")))
-			}
+		number = b.get_number((2, rows), j)
+		// The data in memory are the sheet, imported as text. There a date is shown as a date and a
+		// number as a number. get_cell_type() knows only the date formats that are built into Excel
+		// With set dp comma, a number such as 1.5 is shown as 1,5
+		shown = st_sdata(., j)
+		for (i = 1; i < rows; i++) {
+			if (type[i] == "string" | number[i] >= . | shown[i] == "" | strtoreal(subinstr(shown[i], ",", ".")) < .) continue
+			// Excel counts days from 31dec1899 and has a day 29feb1900 that did not exist
+			x = round((number[i] - 21916 + (number[i] < 60)) * 86400000)
+			if (number[i] < 1) b.put_string(i+1, j, strofreal(x, "%tcHH:MM:SS"))
+			else b.put_string(i+1, j, strofreal(x, (mod(x, 86400000) == 0 ? "%tcDD/Mon/CCYY" : "%tcDD/Mon/CCYY_HH:MM:SS")))
 		}
 	}
 	b.close_book()
@@ -581,17 +614,50 @@ end
 ********************************************************************************
 ********************************************************************************
 * This is used in place of putexcel, because putexcel set would replace the workbook that
-* the user may have chosen with putexcel set
+* the user may have chosen with putexcel set. The names are in locals head1, head2, ...
+* All are written at once, because opening and saving the file for each one is slow
+* A column is left as it is if local skip# is 1
 version 16
 mata:
-void assertlist_cleanup_header(string scalar file, string scalar sheet, real scalar col, string scalar text)
+void assertlist_cleanup_header(string scalar file, string scalar sheet, real scalar cols)
 {
-	class xl scalar b
+	class xl scalar		b
+	real scalar			j
 
 	b = xl()
 	b.load_book(file)
+	b.set_mode("open")
 	b.set_sheet(sheet)
-	b.put_string(1, col, text)
+	for (j = 1; j <= cols; j++) {
+		if (st_local("skip" + strofreal(j)) != "1") b.put_string(1, j, st_local("head" + strofreal(j)))
+	}
 	b.close_book()
+}
+end
+
+********************************************************************************
+********************************************************************************
+******		Give Excel's text format to corrections of string variables	   *****
+********************************************************************************
+********************************************************************************
+* Without it, Excel changes 0005 to 5 when it is typed. The data in memory are the sheet,
+* imported as text. FIRST is the Excel row of observation 1
+version 16
+mata:
+void assertlist_cleanup_textcells(class xl scalar b, real scalar first, real scalar col, real scalar fmtid)
+{
+	string colvector	type
+	real scalar			i, start
+
+	// The type of the variable is two columns to the left of the corrected value
+	type = substr(st_sdata(., col-2), 1, 3)
+	start = 0
+	for (i = 1; i <= rows(type); i++) {
+		if (type[i] == "str" & start == 0) start = i
+		if (start > 0 & (type[i] != "str" | i == rows(type))) {
+			b.set_fmtid((start+first-1, (type[i] == "str" ? i : i-1)+first-1), col, fmtid)
+			start = 0
+		}
+	}
 }
 end

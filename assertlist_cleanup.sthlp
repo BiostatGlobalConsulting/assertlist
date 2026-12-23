@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 1.21 22Dec2026}{...}
+{* *! version 1.22 22Dec2026}{...}
 {vieweralsosee "[D] assert" "mansection D assert"}{...}
 {viewerjumpto "Syntax" "assertlist_cleanup##syntax"}{...}
 {viewerjumpto "Description" "assertlist_cleanup##description"}{...}
@@ -35,7 +35,8 @@
 	If the output file does not exist, the program will exit immediately. 
 	{p_end}
 	   
-{pstd} Other sheets in the workbook, which {cmd:assertlist} did not make, are not changed. {p_end}
+{pstd} Other sheets in the workbook, which {cmd:assertlist} did not make, are not changed. If you added your own columns, such as notes, to the right of the columns on a sheet, 
+they keep their names. {p_end}
 
 {pstd} The dataset in memory is not changed. {p_end}
 
@@ -174,7 +175,7 @@ In files cleaned before version 1.21, {it:Assertion Syntax} is named {it:Asserti
 {title:Names used by the program}
 
 {pstd} If you specify {help assertlist_cleanup##format:FORMAT}, {cmd:assertlist_cleanup} leaves these Mata objects behind when it ends: 
-{cmd:al_b}, {cmd:bold_font}, {cmd:assertlist_header}, {cmd:format_width_#}, {cmd:format_hide_#} and {cmd:format_highlight}. 
+{cmd:al_b}, {cmd:bold_font}, {cmd:assertlist_header}, {cmd:format_width_#}, {cmd:format_hide_#}, {cmd:format_highlight} and {cmd:format_highlight_text}. 
 The object {cmd:al_b} holds the open Excel workbook and the others hold numbers for its fonts and formats. 
 If you have Mata objects with these names, they are replaced. The # is a number, and there may be several. {cmd:mata clear} removes them, along with your own Mata objects. The 
 program does not use any global macros. {p_end}

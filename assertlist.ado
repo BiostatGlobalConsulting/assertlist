@@ -1,4 +1,4 @@
-*! assertlist version 2.26 - Mary Kay Trimner & Dale Rhoda - 2026-12-22
+*! assertlist version 2.27 - Mary Kay Trimner & Dale Rhoda - 2026-12-22
 *******************************************************************************
 * Change log
 * 				Updated
@@ -98,6 +98,11 @@
 *											Renamed the global SEQUENCE to AL_SEQ, so a user's global is not overwritten
 *											Renamed the Mata object b to al_b, so a user's Mata object is not overwritten
 *											Corrected typos. The message about FIX no longer says that IDLIST is required
+* 2026-12-22	2.27	Claude for D Rhoda	Column names are written all at once. Version 2.26 was slow with many columns
+*											FORMAT gives Excel's text format to the yellow cells of string variables, so 0005 stays 0005
+*											The user can add columns to the right of the columns on a sheet, such as notes
+*											FORMAT keeps dates that were already typed as corrections. They are written as text, such
+*											as 06/Jan/2025, which assertlist_replace can read
 *******************************************************************************
 *
 * Contact Dale Rhoda (Dale.Rhoda@biostatglobal.com) with comments & suggestions.
@@ -589,7 +594,27 @@ syntax [, KEEP(varlist) LIST(varlist) IDlist(varlist) CHECKlist(varlist) ///
 					noi di as error "Either change `idlistpluskeep' to match or change SHEET and rerun."
 					noi di as text "`msg'"
 					local exitflag 1
-				}		
+				}
+				
+				* The user may have added columns to the right of a FIX sheet, such as notes
+				* Do not write over them if this assertion needs more columns than the sheet has
+				if "`fix'" != "" {
+					local fixcolumns 0
+					local usercolumns
+					local afterids 0
+					foreach v in `orgvarlist' {
+						if "`v'" == "_al_var_1" local afterids 1
+						if `afterids' == 1 & substr("`v'",1,4) == "_al_" local ++fixcolumns
+						if `afterids' == 1 & substr("`v'",1,4) != "_al_" local usercolumns `usercolumns' `v'
+					}
+					if "`usercolumns'" != "" & 4 * `num' > `fixcolumns' {
+						noi di as error "Assertlist error: SHEET `sheet' has columns that assertlist did not make: `usercolumns'"
+						noi di as error "This CHECKLIST has more variables than the sheet has room for, so those columns would be overwritten."
+						noi di as error "Specify a new SHEET and rerun."
+						noi di as text "`msg'"
+						local exitflag 1
+					}
+				}
 			}
 		}	
 		
@@ -806,10 +831,13 @@ syntax, EXCEL(string asis) SHEET(string asis) IDlist(varlist) CHECKlist(varlist)
 			if "`newvarlist'"!="`orgvarlist'" {
 				local c 1
 				foreach v in `newvarlist'  {
-					mata: assertlist_header("`excel'.xlsx", "`sheet'", `c', "`v'")
+					local head`c' `v'
+					* Names that are already on the sheet are left as they are
+					local skip`c' = `c' <= wordcount("`orgvarlist'")
 					
 					local ++c
 				}
+				mata: assertlist_header("`excel'.xlsx", "`sheet'", `=`c'-1')
 			}
 		}
 		
@@ -914,10 +942,13 @@ program define write_nofix_sheet
 			if "`newvarlist'"!="`orgvarlist'" {
 				local c 1
 				foreach v in `newvarlist'  {
-					mata: assertlist_header("`excel'.xlsx", "`sheet'", `c', "`v'")
+					local head`c' `v'
+					* Names that are already on the sheet are left as they are
+					local skip`c' = `c' <= wordcount("`orgvarlist'")
 					
 					local ++c
 				}
+				mata: assertlist_header("`excel'.xlsx", "`sheet'", `=`c'-1')
 			}
 		}
 		
@@ -954,6 +985,15 @@ program define format_sheet
 						
 		local m_v=`=r(k)'
 		local r_v=`=r(N)'
+		
+		* On a FIX sheet, do not format columns that the user added on the right
+		if "`highlight'" != "0" {
+			local i 0
+			foreach v of varlist * {
+				local ++i
+				if substr(`v'[1],1,4) == "_al_" local m_v `i'
+			}
+		}
 				
 		local i 1
 		foreach v of varlist * {
@@ -998,13 +1038,23 @@ program define format_sheet
 				local hi `hi' `i'
 			}
 			
+			* FORMAT would remove the date format from corrections that were already typed
+			foreach v in `hi' {
+				mata: assertlist_dates(al_b, `v')
+			}
+			
 			* Create fmtid for highlighting
 			mata format_highlight = al_b.add_fmtid()
 			mata: al_b.fmtid_set_fill_pattern(format_highlight, "solid","yellow")
 
+			* The same for string variables, but with Excel's text format
+			mata format_highlight_text = al_b.add_fmtid()
+			mata: al_b.fmtid_set_fill_pattern(format_highlight_text, "solid","yellow")
+			mata: al_b.fmtid_set_number_format(format_highlight_text, "text")
 
 			foreach v in `hi' {
 				mata: al_b.set_fmtid((2,`r_v'),`v', format_highlight)
+				mata: assertlist_textcells(al_b, 1, `v', format_highlight_text)
 			
 				mata format_hide_`v' = al_b.add_fmtid()
 				mata: al_b.fmtid_set_column_width(format_hide_`v',`=`v'-2',`=`v'-2',0)
@@ -1036,17 +1086,80 @@ end
 ********************************************************************************
 ********************************************************************************
 * This is used in place of putexcel, because putexcel set would replace the workbook that
-* the user may have chosen with putexcel set
+* the user may have chosen with putexcel set. The names are in locals head1, head2, ...
+* All are written at once, because opening and saving the file for each one is slow
+* A column is left as it is if local skip# is 1
 version 16
 mata:
-void assertlist_header(string scalar file, string scalar sheet, real scalar col, string scalar text)
+void assertlist_header(string scalar file, string scalar sheet, real scalar cols)
 {
-	class xl scalar b
+	class xl scalar		b
+	real scalar			j
 
 	b = xl()
 	b.load_book(file)
+	b.set_mode("open")
 	b.set_sheet(sheet)
-	b.put_string(1, col, text)
+	for (j = 1; j <= cols; j++) {
+		if (st_local("skip" + strofreal(j)) != "1") b.put_string(1, j, st_local("head" + strofreal(j)))
+	}
 	b.close_book()
+}
+end
+
+********************************************************************************
+********************************************************************************
+******		Give Excel's text format to corrections of string variables	   *****
+********************************************************************************
+********************************************************************************
+* Without it, Excel changes 0005 to 5 when it is typed. The data in memory are the sheet,
+* imported as text. FIRST is the Excel row of observation 1
+version 16
+mata:
+void assertlist_textcells(class xl scalar b, real scalar first, real scalar col, real scalar fmtid)
+{
+	string colvector	type
+	real scalar			i, start
+
+	// The type of the variable is two columns to the left of the corrected value
+	type = substr(st_sdata(., col-2), 1, 3)
+	start = 0
+	for (i = 1; i <= rows(type); i++) {
+		if (type[i] == "str" & start == 0) start = i
+		if (start > 0 & (type[i] != "str" | i == rows(type))) {
+			b.set_fmtid((start+first-1, (type[i] == "str" ? i : i-1)+first-1), col, fmtid)
+			start = 0
+		}
+	}
+}
+end
+
+********************************************************************************
+********************************************************************************
+******		Write dates typed as corrections as text, such as 06/Jan/2025  *****
+********************************************************************************
+********************************************************************************
+* The data in memory are the sheet, imported as text, with the column names in observation 1.
+* There a date is shown as a date and a number as a number. get_cell_type() knows only the
+* date formats that are built into Excel
+version 16
+mata:
+void assertlist_dates(class xl scalar b, real scalar col)
+{
+	string colvector	type, shown
+	real colvector		number
+	real scalar			i, x
+
+	type = b.get_cell_type((1, st_nobs()), col)
+	number = b.get_number((1, st_nobs()), col)
+	shown = st_sdata(., col)
+	for (i = 2; i <= st_nobs(); i++) {
+		// With set dp comma, a number such as 1.5 is shown as 1,5
+		if (type[i] == "string" | number[i] >= . | shown[i] == "" | strtoreal(subinstr(shown[i], ",", ".")) < .) continue
+		// Excel counts days from 31dec1899 and has a day 29feb1900 that did not exist
+		x = round((number[i] - 21916 + (number[i] < 60)) * 86400000)
+		if (number[i] < 1) b.put_string(i, col, strofreal(x, "%tcHH:MM:SS"))
+		else b.put_string(i, col, strofreal(x, (mod(x, 86400000) == 0 ? "%tcDD/Mon/CCYY" : "%tcDD/Mon/CCYY_HH:MM:SS")))
+	}
 }
 end

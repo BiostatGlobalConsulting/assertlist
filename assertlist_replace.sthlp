@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 1.09 22Dec2026}{...}
+{* *! version 1.10 22Dec2026}{...}
 {vieweralsosee "[D] assert" "mansection D assert"}{...}
 {viewerjumpto "Syntax" "assertlist_replace##syntax"}{...}
 {viewerjumpto "Description" "assertlist_replace##description"}{...}
@@ -53,7 +53,7 @@ column titles and formatting.{p_end}
 the statement uses the row number, as in {cmd:if _n == 5}. In that case {cmd:DATASET1} must have the same rows in the same order 
 as the dataset that was in memory when {cmd:assertlist} ran. The .do file repeats this warning. {p_end}
 
-{pstd} {bf:Dates and times:} Type them the usual way in Excel. {cmd:assertlist_replace} writes the number that Stata uses for the variable, 
+{pstd} {bf:Dates and times:} Type them the usual way in Excel, in any of its date formats. {cmd:assertlist_replace} writes the number that Stata uses for the variable, 
 in days for %td or in milliseconds for %tc. If you type only a date for a %tc variable, the time is midnight. If the cell holds text, 
 type the month in letters, such as {cmd:06/Jan/2025} or {cmd:06/Jan/2025 15:30:00}. For months, quarters and other dates that do not count days, 
 type the number that Stata uses. {p_end}
@@ -61,9 +61,15 @@ type the number that Stata uses. {p_end}
 {pstd} Specify {cmd:DATASET1} when you correct dates. The program looks there for the format of the variable. Without {cmd:DATASET1}, it uses the way 
 {cmd:assertlist} wrote the original value, which does not help if the original value was missing. {p_end}
 
-{pstd} If a corrected value cannot be used, such as a date with a time for a %td variable or text for a numeric variable, 
+{pstd} If a corrected value cannot be used, such as a date with a time for a %td variable, or text or a date for a variable that holds other numbers, 
 the replace statement is commented out with the reason, 
 and a message is shown. {p_end}
+
+{pstd} {bf:Zeros at the beginning:} Excel changes 0005 to 5, unless the cell has the text format. If the {it:fix} sheet was made with {cmd:FORMAT}, the yellow 
+cells for string variables have it. In other cells, such as an ID in a row you add by hand, choose the Text format before you type, or type an apostrophe first: {cmd:'0005}. 
+If Excel stored a number for a string variable or a string ID, the .do file has a note above the statement that begins with {cmd:Check}. {p_end}
+
+{pstd} You can add your own columns, such as notes, to the right of the columns on a {it:fix} sheet. {cmd:assertlist_replace} ignores them. {p_end}
 
 {pstd} You can add a row to a {it:fix} sheet by hand. Fill in the {cmd:IDLIST} variables, the name of the variable and the correct value. 
 If you leave the value type blank, {cmd:assertlist_replace} looks it up in {cmd:DATASET1}. If you do not specify {cmd:DATASET1}, 
@@ -101,7 +107,8 @@ Otherwise the replace statement will not have quotation marks. {p_end}
 It is also used to look up the format of dates, and the value type for rows you add by hand.{p_end}
 {pmore} {it:*See {help assertlist_replace##note:NOTE} for additional information regarding {cmd:DATASET1}.} {p_end} 
 {marker dataset2}
-{pstd} {bf:DATASET2} - Name for the new dataset that will contain the changes from the replace commands. If not populated, default value is {bf:dataset_with_replaced_values}. {p_end}
+{pstd} {bf:DATASET2} - Name for the new dataset that will contain the changes from the replace commands. If not populated, default value is {bf:dataset_with_replaced_values}. 
+It cannot be the same file as {cmd:DATASET1}. {p_end}
 {pmore} {it:*See {help assertlist_replace##note:NOTE} for additional information regarding {cmd:DATASET2}.} {p_end}
 
 {marker note}	   
