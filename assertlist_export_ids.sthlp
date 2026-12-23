@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 1.10 22Dec2026}{...}
+{* *! version 1.11 22Dec2026}{...}
 {vieweralsosee "[D] assert" "mansection D assert"}{...}
 {viewerjumpto "Syntax" "assertlist_export_ids##syntax"}{...}
 {viewerjumpto "Description" "assertlist_export_ids##description"}{...}
@@ -8,7 +8,8 @@
 {title:Title}
 
 {phang}
-{bf:assertlist_export_ids} {hline 2} Creates new tab within the {help assertlist} output spreadsheet which has 1 row per unique ID(s) and all the assertions that line failed. 
+{bf:assertlist_export_ids} {hline 2} Creates a new tab within the {help assertlist} output spreadsheet, with 1 row for each dataset row that failed any assertion and a list of the 
+assertions it failed. 
 
 {marker syntax}{...}
 {title:Syntax}
@@ -51,7 +52,7 @@ It may be run again on the same file; the tab is replaced. If no assertion faile
 {title:Required Input} 
 
 {marker excel}
-{pstd} {bf: EXCEL} - Name of the {help assertlist##excel:EXCEL} or {help assertlist_cleanup##excel:EXCEL} workbook that holds the {cmd:assertlist} output. {p_end}
+{pstd} {bf: EXCEL} - Name of the workbook that holds the output of {help assertlist} or {help assertlist_cleanup}. {p_end}
 
 {pstd} {bf:NOTE: The input for {it:EXCEL} can include just the file name (goes to current folder) or a folder} 
         {bf: path and file name. Do {it:NOT} include double quotes around the path and filename for output Excel file.}{p_end}

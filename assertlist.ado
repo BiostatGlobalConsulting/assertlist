@@ -1,4 +1,4 @@
-*! assertlist version 2.27 - Mary Kay Trimner & Dale Rhoda - 2026-12-22
+*! assertlist version 2.28 - Mary Kay Trimner & Dale Rhoda - 2026-12-22
 *******************************************************************************
 * Change log
 * 				Updated
@@ -103,6 +103,10 @@
 *											The user can add columns to the right of the columns on a sheet, such as notes
 *											FORMAT keeps dates that were already typed as corrections. They are written as text, such
 *											as 06/Jan/2025, which assertlist_replace can read
+* 2026-12-22	2.28	Claude for D Rhoda	If SHEET is not specified, check whether the default sheet, such as 2, already exists.
+*											Before, the new results replaced a sheet with that name
+*											Row numbers and totals are correct in datasets with more than 16,777,216 rows
+*											Corrected a comment
 *******************************************************************************
 *
 * Contact Dale Rhoda (Dale.Rhoda@biostatglobal.com) with comments & suggestions.
@@ -304,7 +308,7 @@ syntax [, KEEP(varlist) LIST(varlist) IDlist(varlist) CHECKlist(varlist) ///
 				local exitflag 1
 			}
 			else {
-				gen _al_obs_number = _n
+				gen long _al_obs_number = _n
 				label variable _al_obs_number "Dataset row number"
 				local idlist _al_obs_number `idlist'
 				local idlist : list uniq idlist
@@ -493,16 +497,11 @@ syntax [, KEEP(varlist) LIST(varlist) IDlist(varlist) CHECKlist(varlist) ///
 			local sheetexists 0
 			
 			* If the EXCEL file exists, check to see if Assertlist_Summary 
-			* and SHEET already exist as tabs; Two locals will be set and 
+			* already exists as a tab. SHEET is checked below. Two locals will be set and 
 			* used later on to identify if the results need to be appended
 			if `f'!=0 {
 				forvalues sheetn=1/`f' {
 					if "`=r(worksheet_`sheetn')'" == "Assertlist_Summary" 	local summaryexists 1
-					* Excel ignores case in sheet names, so use the name already in the file
-					if ustrlower("`=r(worksheet_`sheetn')'") == ustrlower("`sheet'") {
-						local sheetexists 1
-						local sheet `=r(worksheet_`sheetn')'
-					}
 				}		
 			}
 				
@@ -526,6 +525,19 @@ syntax [, KEEP(varlist) LIST(varlist) IDlist(varlist) CHECKlist(varlist) ///
 			* check to see if SHEET needs to be changed to SEQUENCE NUMBER
 			if "`sheet'" == "" 		local sheet $AL_SEQ
 			if "`sheet'" == "_fix" 	local sheet ${AL_SEQ}_fix
+			
+			* Check to see if SHEET already exists as a tab. This must be after the default name is
+			* set, or the new results would replace a sheet that has that name
+			if `f'!=0 {
+				capture import excel using "`excel'.xlsx", describe
+				forvalues sheetn=1/`f' {
+					* Excel ignores case in sheet names, so use the name already in the file
+					if ustrlower("`=r(worksheet_`sheetn')'") == ustrlower("`sheet'") {
+						local sheetexists 1
+						local sheet `=r(worksheet_`sheetn')'
+					}
+				}		
+			}
 			
 			* If SHEET does not exist, set local ROW to 2
 			if `sheetexists'==0 local row 2
@@ -663,7 +675,7 @@ program define write_xl_summary
 		postfile `handle' _al_check_sequence ///
 			str2045 _al_assertion_syntax ///
 			str2045 _al_tag                   ///
-			_al_total _al_number_passed _al_number_failed ///
+			double(_al_total _al_number_passed _al_number_failed) ///
 			str2045(_al_note1 _al_sheet _al_idlist _al_list _al_checklist) using "`results'"
 		
 		* Count how many passed and failed the logical statement
@@ -1082,7 +1094,7 @@ end
 
 ********************************************************************************
 ********************************************************************************
-******					Write text to one cell of row 1					   *****
+******					Write the column names in row 1					   *****
 ********************************************************************************
 ********************************************************************************
 * This is used in place of putexcel, because putexcel set would replace the workbook that

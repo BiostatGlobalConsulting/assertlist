@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 1.10 22Dec2026}{...}
+{* *! version 1.11 22Dec2026}{...}
 {vieweralsosee "[D] assert" "mansection D assert"}{...}
 {viewerjumpto "Syntax" "assertlist_replace##syntax"}{...}
 {viewerjumpto "Description" "assertlist_replace##description"}{...}
@@ -45,7 +45,7 @@ column titles and formatting.{p_end}
 	If the output file does not exist, the program will exit immediately. 
 	{p_end}
 
-{pstd} It is important to note that {cmd:assertlist_replace} ignores empty cells. To change a value to {it:missing} 
+{pstd} It is important to note that {cmd:assertlist_replace} ignores empty cells and cells that hold only spaces. To change a value to {it:missing} 
 	populate the appropriate cell in the excel file with {bf:"!MISSING!"}, in upper or lower case. This should be used for both string and numeric variables. 
 	{cmd:assertlist_replace} will maintain the original variable value type. {p_end}
 

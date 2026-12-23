@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 2.27 22Dec2026}{...}
+{* *! version 2.28 22Dec2026}{...}
 {vieweralsosee "[D] assert" "mansection D assert"}{...}
 {viewerjumpto "Syntax" "assertlist##syntax"}{...}
 {viewerjumpto "Description" "assertlist##description"}{...}
@@ -153,6 +153,9 @@ even if the variables themselves are not missing. For example, {it:weight / heig
 		the same output file.
 		{p_end}
 
+{pmore} {bf:If you run the same .do file again, the results are added to the file again.} To start over, erase the Excel file at the top of 
+your .do file, such as {cmd:capture erase checks.xlsx}. Do not do this after someone has typed corrections in the file. {p_end}
+
 {pmore} New output cannot be added to a file that has been through {help assertlist_cleanup}. Use a new file, or the 
         original file if you used the NAME option with {cmd:assertlist_cleanup}. {p_end}
 
@@ -199,7 +202,8 @@ even if the variables themselves are not missing. For example, {it:weight / heig
 		It must be a valid Excel sheet name and it CANNOT be 
 		Assertlist_Summary, in upper or lower case. It cannot contain an apostrophe, a quotation mark or any of these characters: 
 		{bf:: \ / ? * [ ]}. If {help assertlist##excel:EXCEL} option is specified and {bf:SHEET} is not provided, 
-		the sheet will be the sequence number, such as {bf:3}, or {bf:3_fix} when the {help assertlist##fix:FIX} option is specified.
+		the sheet will be the sequence number, such as {bf:3}, or {bf:3_fix} when the {help assertlist##fix:FIX} option is specified. 
+		If the file already has a sheet with that name, the output is added to it.
 		{p_end}
 
 {pmore} If the {bf:sheet} already exists, the new output is appended to the existing sheet. Excel ignores upper and lower case in sheet names, so {it:Check} and {it:check} are the same
