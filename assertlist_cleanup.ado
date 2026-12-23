@@ -1,4 +1,4 @@
-*! assertlist_cleanup version 1.20 - Biostat Global Consulting - 2026-12-22
+*! assertlist_cleanup version 1.21 - Biostat Global Consulting - 2026-12-22
 
 * This program can be used after assertlist to cleanup the column
 * names and make them more user friendly
@@ -15,7 +15,7 @@
 * 2018-09-13	1.04	MK Trimner		Added code to destring id variables when possible
 *										Had to add code to create a temp string variable as well
 *										in rename program
-* 2018-09-27	1.05	MK Trimner		Added code to string .xls or .xlsx extension from NAME
+* 2018-09-27	1.05	MK Trimner		Added code to strip .xls or .xlsx extension from NAME
 * 2018-10-04	1.06	MK Trimner		Added a min of 30 for column width to prevent errors with 
 *										column widths that are too long
 * 										Also added txtwrap for entire sheet after all other formatting
@@ -61,6 +61,15 @@
 *										FORMAT works on sheets with one row and if assertlist was not run in this session
 *										Variable names such as n and sheet, and long names, no longer cause errors
 *										Data in memory is preserved
+* 2026-12-22	1.21	Claude for D Rhoda	Dates already typed as corrections are kept when FORMAT or IDSORT is used. They are
+*										written as text, such as 06/Jan/2025, which assertlist_replace can read
+*										Removed the lines that began with capture program drop
+*										Sheets that assertlist did not make are left alone
+*										Column names are written without putexcel, so the user's own putexcel set is kept
+*										Renamed the Mata object b to al_b, so a user's Mata object is not overwritten
+*										Corrected typos
+*										Changed the column name Assertion Syntax That Failed to Assertion Syntax, because the
+*										summary sheet also lists assertions that passed. Files with the old name still work
 *******************************************************************************
 *
 * Contact Dale Rhoda (Dale.Rhoda@biostatglobal.com) with comments & suggestions.
@@ -88,7 +97,7 @@ program define assertlist_cleanup
 	capture confirm file "`excel'.xlsx"
 	if _rc!=0 {
 		* If file not found, display error and exit program
-		noi di as error "Spreadsheet provided in macro EXCEL does not exist." ///
+		noi di as error "Spreadsheet provided in option EXCEL does not exist." ///
 				" Current value provided was: `excel'"
 				
 		noi di as error "Exiting program..."
@@ -130,8 +139,26 @@ program define assertlist_cleanup
 		
 				* Import file
 				noi di as text "Importing excel sheet: `sheet'..."
-				import excel "`excel'.xlsx", sheet("`sheet'") firstrow clear allstring
-				assertlist_cleanup_names, sheet(`sheet')
+				capture import excel "`excel'.xlsx", sheet("`sheet'") firstrow clear allstring
+				
+				* Leave the sheet alone if it is empty or was not made by assertlist
+				local ours 0
+				if _rc == 0 & c(k) > 0 {
+					assertlist_cleanup_names, sheet(`sheet')
+					capture confirm variable _al_check_sequence, exact
+					if _rc == 0 local ours 1
+				}
+				if `ours' == 0 {
+					noi di as text "Sheet `sheet' was not made by assertlist, so it is not changed."
+					continue
+				}
+				
+				* FORMAT and IDSORT would remove the date format from corrections that were already typed
+				if lower(substr("`sheet'",-4,.)) == "_fix" & "`format'`idsort'" != "" {
+					mata: assertlist_cleanup_dates("`excel'.xlsx", "`sheet'", `=_N+1', `c(k)')
+					import excel "`excel'.xlsx", sheet("`sheet'") firstrow clear allstring
+					assertlist_cleanup_names, sheet(`sheet')
+				}
 				
 				* Grab column count
 				qui describe
@@ -196,7 +223,6 @@ end
 * If assertlist_cleanup has already run on the file, the variable labels hold the
 * user friendly headers. Go back to the original names so the program can run again.
 * Nothing changes on a sheet that has not been cleaned.
-capture program drop assertlist_cleanup_names
 program define assertlist_cleanup_names
 
 	syntax, SHEET(string asis)
@@ -208,6 +234,8 @@ program define assertlist_cleanup_names
 			local name
 			if "`label'"=="Assertion Sequence Number" 								local name check_sequence
 			if "`label'"=="Observation Number in Dataset" 							local name obs_number
+			if "`label'"=="Assertion Syntax"										local name assertion_syntax
+			* Files cleaned before version 1.21 have this name
 			if "`label'"=="Assertion Syntax That Failed"							local name assertion_syntax
 			if "`label'"=="User Specified Additional Information"					local name tag
 			if "`label'"=="Total Number of Observations Included in Assertion"		local name total
@@ -236,7 +264,6 @@ end
 ******							Assertlist Cleanup Sort					   *****
 ********************************************************************************
 ********************************************************************************
-capture program drop assertlist_cleanup_idsort
 program define assertlist_cleanup_idsort
 
 	syntax, EXCEL(string asis) SHEET(string asis) MAX(int) START(int) [FORMAT]
@@ -294,7 +321,6 @@ end
 ******						Rename Excel Variables 						   *****
 ********************************************************************************
 ********************************************************************************
-capture program drop assertlist_cleanup_rename
 program define assertlist_cleanup_rename
 
 syntax  , EXCEL(string asis) SHEET(string asis) N(int) MAX(int) VAR(varlist) ///
@@ -320,7 +346,7 @@ syntax  , EXCEL(string asis) SHEET(string asis) N(int) MAX(int) VAR(varlist) ///
 			
 		if "`v'"=="_al_check_sequence" 	local header Assertion Sequence Number 
 		if "`v'"=="_al_obs_number" 		local header Observation Number in Dataset 
-		if "`v'"=="_al_assertion_syntax"	local header Assertion Syntax That Failed
+		if "`v'"=="_al_assertion_syntax"	local header Assertion Syntax
 		if "`v'"=="_al_tag" 				local header User Specified Additional Information
 		if "`v'"=="_al_total"				{
 			local header Total Number of Observations Included in Assertion
@@ -338,12 +364,12 @@ syntax  , EXCEL(string asis) SHEET(string asis) N(int) MAX(int) VAR(varlist) ///
 				
 		if `max'!=0 {
 			forvalues i = 1/`max' {
-				if "`v'"=="_al_var_`i'"			local header Name of Variable `i'  Checked in Assertion
+				if "`v'"=="_al_var_`i'"			local header Name of Variable `i' Checked in Assertion
 				if "`v'"=="_al_var_type_`i'"		{
 					local header Value type of Variable `i'
 					local hide_var yes
 				}
-				if "`v'"=="_al_original_var_`i'"	local header Current Value	of Variable `i'
+				if "`v'"=="_al_original_var_`i'"	local header Current Value of Variable `i'
 				if "`v'"=="_al_correct_var_`i'"	{
 					local header Blank Space for User to Provide Correct Value of Variable `i' 
 					local m`n'1 20
@@ -355,10 +381,7 @@ syntax  , EXCEL(string asis) SHEET(string asis) N(int) MAX(int) VAR(varlist) ///
 		local m`n'2 =length("`header'")
 							
 		* Put the new variable name into excel file
-		putexcel set "`excel'.xlsx", modify sheet("`sheet'") 
-
-		mata: st_local("xlcolname", invtokens(numtobase26(`n')))
-		putexcel `xlcolname'1 = "`header'"
+		mata: assertlist_cleanup_header("`excel'.xlsx", "`sheet'", `n', "`header'")
 
 		if "`hide_var'"=="yes" local hide `hide' `n' 
 		
@@ -378,7 +401,6 @@ end
 ********************************************************************************
 ********************************************************************************
 
-capture program drop assertlist_cleanup_format_header
 program define assertlist_cleanup_format_header
 
 	syntax , EXCEL(string asis) SHEET(string asis) PASSTHROUGH(string asis) HIDE(string asis) [SIMPLIFY HIGHLIGHT(integer 0)]
@@ -386,11 +408,11 @@ program define assertlist_cleanup_format_header
 	* Format the width of each column
 	* use mata to populate table formatting
 	qui {
-		mata: b = xl()
-		mata: b.load_book("`excel'.xlsx")
-		mata: b.set_mode("open")
+		mata: al_b = xl()
+		mata: al_b.load_book("`excel'.xlsx")
+		mata: al_b.set_mode("open")
 		
-		mata: b.set_sheet("`sheet'")
+		mata: al_b.set_sheet("`sheet'")
 		
 		* Determine the column widths
 		noi import excel using "`excel'.xlsx", sheet("`sheet'") ///
@@ -414,18 +436,18 @@ program define assertlist_cleanup_format_header
 		
 		
 		* Create a bold font
-		mata: bold_font = b.add_fontid()
-		mata: b.fontid_set_font(bold_font, "Calibri", 11, "black")
-		mata: b.fontid_set_font_bold(bold_font, "on" )
-		mata: b.fontid_set_font_italic(bold_font, "off" )  
+		mata: bold_font = al_b.add_fontid()
+		mata: al_b.fontid_set_font(bold_font, "Calibri", 11, "black")
+		mata: al_b.fontid_set_font_bold(bold_font, "on" )
+		mata: al_b.fontid_set_font_italic(bold_font, "off" )  
 
-		mata assertlist_header = b.add_fmtid()
-		mata: b.fmtid_set_fontid(assertlist_header, bold_font)
-		mata: b.fmtid_set_fill_pattern(assertlist_header, "solid","lightgray")
-		mata: b.fmtid_set_horizontal_align(assertlist_header, "left")
-		mata: b.fmtid_set_text_wrap(assertlist_header, "on")
+		mata assertlist_header = al_b.add_fmtid()
+		mata: al_b.fmtid_set_fontid(assertlist_header, bold_font)
+		mata: al_b.fmtid_set_fill_pattern(assertlist_header, "solid","lightgray")
+		mata: al_b.fmtid_set_horizontal_align(assertlist_header, "left")
+		mata: al_b.fmtid_set_text_wrap(assertlist_header, "on")
 		
-		mata: b.set_fmtid(1,(1,`m_v'),assertlist_header)
+		mata: al_b.set_fmtid(1,(1,`m_v'),assertlist_header)
 		
 		forvalues i = 1/`m_v' {
 			local width = max(`=`m`i'1'+4',10)
@@ -433,11 +455,11 @@ program define assertlist_cleanup_format_header
 			if `m`i'2' - `m`i'1' > 15 local width `=`m`i'1'+ 15'
 			local cw `=min(30,`width')'
 			
-			mata format_width_`cw' = b.add_fmtid()
-			mata: b.fmtid_set_text_wrap(format_width_`cw', "on")
-			mata: b.fmtid_set_column_width(format_width_`cw',`i',`i', `cw')
-			mata: b.fmtid_set_horizontal_align(format_width_`cw', "left")
-			mata: b.set_fmtid((2,`=`r_v'+1'),`i',format_width_`cw')
+			mata format_width_`cw' = al_b.add_fmtid()
+			mata: al_b.fmtid_set_text_wrap(format_width_`cw', "on")
+			mata: al_b.fmtid_set_column_width(format_width_`cw',`i',`i', `cw')
+			mata: al_b.fmtid_set_horizontal_align(format_width_`cw', "left")
+			mata: al_b.set_fmtid((2,`=`r_v'+1'),`i',format_width_`cw')
 
 		}
 		
@@ -445,35 +467,35 @@ program define assertlist_cleanup_format_header
 		if "`highlight'"!="0" {
 		
 			* Create fmtid for highlighting
-			mata format_highlight = b.add_fmtid()
-			mata: b.fmtid_set_fill_pattern(format_highlight, "solid","yellow")
+			mata format_highlight = al_b.add_fmtid()
+			mata: al_b.fmtid_set_fill_pattern(format_highlight, "solid","yellow")
 
 			forvalues v = `highlight'(4)`m_v' {
-				mata: b.set_fmtid((2,`=`r_v'+1'),`v', format_highlight)
+				mata: al_b.set_fmtid((2,`=`r_v'+1'),`v', format_highlight)
 			}
 		}
 	
 		foreach l in `=substr("`hide'",3,.)' {	
-			mata format_hide_`l' = b.add_fmtid()
-			mata: b.fmtid_set_column_width(format_hide_`l',`l',`l',0)
+			mata format_hide_`l' = al_b.add_fmtid()
+			mata: al_b.fmtid_set_column_width(format_hide_`l',`l',`l',0)
 
-			mata: b.set_fmtid(1,`l',format_hide_`l')
+			mata: al_b.set_fmtid(1,`l',format_hide_`l')
 		}
 
 		* Hide columns the user does not need when SIMPLIFY is specified
 		if "`simplify'" != "" & "`sheet'" == "Assertlist_Summary" {
 			foreach v in 7 9 10 11 {
-				mata format_hide_`v' = b.add_fmtid()
-				mata: b.fmtid_set_column_width(format_hide_`v',`v',`v',0)
+				mata format_hide_`v' = al_b.add_fmtid()
+				mata: al_b.fmtid_set_column_width(format_hide_`v',`v',`v',0)
 		
-				mata: b.set_fmtid((1,`=`r_v'+1'),`v',format_hide_`v')
+				mata: al_b.set_fmtid((1,`=`r_v'+1'),`v',format_hide_`v')
 			}
 		}
 
 		* Set the row height 
-		mata: b.set_row_height(1,1,80)
+		mata: al_b.set_row_height(1,1,80)
 		
-		mata b.close_book()		
+		mata al_b.close_book()		
 	}
 	
 end
@@ -483,7 +505,6 @@ end
 ******						Rename Excel Variables 						   *****
 ********************************************************************************
 ********************************************************************************
-capture program drop assertlist_cleanup_id_tab
 program define assertlist_cleanup_id_tab
 
 syntax  , EXCEL(string asis) SHEET(string asis) [FORMAT]
@@ -497,8 +518,6 @@ syntax  , EXCEL(string asis) SHEET(string asis) [FORMAT]
 		assertlist_cleanup_names, sheet(`sheet')
 		
 		* Put the new variable name into excel file
-		putexcel set "`excel'.xlsx", modify sheet("`sheet'") 
-		
 		local n 1
 		foreach v of varlist * {
 			local header `v'
@@ -515,9 +534,64 @@ syntax  , EXCEL(string asis) SHEET(string asis) [FORMAT]
 				local header Assertion Tag or Syntax for `i'`abbreviation' Failed Assertion
 			}
 			
-			mata: st_local("xlcolname", invtokens(numtobase26(`n')))
-			putexcel `xlcolname'1 = "`header'"
+			mata: assertlist_cleanup_header("`excel'.xlsx", "`sheet'", `n', "`header'")
 			local ++n
 		}
 	}
+end
+
+********************************************************************************
+********************************************************************************
+******		Write dates typed as corrections as text, such as 06/Jan/2025  *****
+********************************************************************************
+********************************************************************************
+version 16
+mata:
+void assertlist_cleanup_dates(string scalar file, string scalar sheet, real scalar rows, real scalar cols)
+{
+	class xl scalar		b
+	string matrix		type
+	string scalar		header
+	real scalar			i, j, x
+
+	b = xl()
+	b.load_book(file)
+	b.set_sheet(sheet)
+	b.set_mode("open")
+	for (j = 1; j <= cols; j++) {
+		header = b.get_string(1, j)
+		if (strpos(header, "Blank Space for User") == 0 & strpos(header, "_al_correct_var_") == 0) continue
+		type = b.get_cell_type((2, rows), j)
+		for (i = 2; i <= rows; i++) {
+			if (type[i-1] == "date" | type[i-1] == "datetime") {
+				// Excel counts days from 31dec1899 and has a day 29feb1900 that did not exist
+				x = b.get_number(i, j)
+				x = round((x - 21916 + (x < 60)) * 86400000)
+				b.put_string(i, j, strofreal(x, (mod(x, 86400000) == 0 ? "%tcDD/Mon/CCYY" : "%tcDD/Mon/CCYY_HH:MM:SS")))
+			}
+		}
+	}
+	b.close_book()
+}
+end
+
+********************************************************************************
+********************************************************************************
+******					Write text to one cell of row 1					   *****
+********************************************************************************
+********************************************************************************
+* This is used in place of putexcel, because putexcel set would replace the workbook that
+* the user may have chosen with putexcel set
+version 16
+mata:
+void assertlist_cleanup_header(string scalar file, string scalar sheet, real scalar col, string scalar text)
+{
+	class xl scalar b
+
+	b = xl()
+	b.load_book(file)
+	b.set_sheet(sheet)
+	b.put_string(1, col, text)
+	b.close_book()
+}
 end

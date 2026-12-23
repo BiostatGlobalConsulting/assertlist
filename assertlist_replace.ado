@@ -1,4 +1,4 @@
-*! assertlist_replace version 1.08 - Biostat Global Consulting - 2026-12-22
+*! assertlist_replace version 1.09 - Biostat Global Consulting - 2026-12-22
 * This program can be used after assertlist and assertlist_cleanup to pull the 
 * replace statements from the Excel file and put them in a .do file.
 
@@ -64,11 +64,25 @@
 *										A LIST name that begins an ID name, such as hh and hhid, no longer causes an error
 *										A correction with no variable name no longer stops the other corrections in its row
 *										If a row added by the user has no value type, it is looked up in DATASET1
+* 2026-12-22	1.09	Claude for D Rhoda	Each corrected value is read by the type of its own cell. Before, a date in the
+*										same column as other values could change those values or the date
+*										Dates and times are converted to the unit of the variable
+*										A date that cannot be used is commented out, with the reason
+*										Text that contains quotation marks, ` or $ is written with char()
+*										DOFILE can include spaces
+*										Removed the lines that began with capture program drop
+*										!MISSING! can be typed in upper or lower case, with spaces before or after it
+*										Text typed for a numeric variable is commented out, with the reason
+*										Corrected text can have about 1900 characters. Longer text is commented out, with
+*										the reason. Before, text over about 1000 characters was cut off
+*										A sheet that ends in _fix but was not made by assertlist is skipped
+*										Renamed the postfile handle mkt to al_post_handle
+*										Corrected typos
+*										Reads the new column name Assertion Syntax as well as Assertion Syntax That Failed
 *******************************************************************************
 *
 * Contact Dale Rhoda (Dale.Rhoda@biostatglobal.com) with comments & suggestions.
 *
-capture program drop assertlist_replace
 program define assertlist_replace
 
 	version 16
@@ -101,7 +115,7 @@ program define assertlist_replace
 	capture confirm file "`excel'.xlsx"
 	if _rc!=0 {
 		* If file not found, display error and exit program
-		noi di as error "Spreadsheet provided in macro EXCEL does not exist." ///
+		noi di as error "Spreadsheet provided in option EXCEL does not exist." ///
 				" Current value provided was: `excel'"
 					
 		noi di as error "Exiting program..."
@@ -118,9 +132,9 @@ program define assertlist_replace
 		local f `=r(N_worksheet)'
 				
 		* Open post file 
-		capture postclose mkt
+		capture postclose al_post_handle
 		tempfile fix
-		postfile mkt str100(sheet) float(sheetnum row varnum) str1000(tif trif assertion tag replacement varname comment corrections) using "`fix'", replace
+		postfile al_post_handle str100(sheet) float(sheetnum row varnum) str2045(tif trif assertion tag replacement varname comment corrections) using "`fix'", replace
 
 		* Go through each of the sheets to determine if they are fix
 		local cleanup 0
@@ -133,7 +147,18 @@ program define assertlist_replace
 
 				* Import file
 				noi di as text "Importing excel sheet: `sheet'..."
-				import excel "`excel'.xlsx", sheet("`sheet'") firstrow clear
+				capture import excel "`excel'.xlsx", sheet("`sheet'") firstrow clear
+				local ours 0
+				if _rc == 0 & c(k) > 0 {
+					foreach v of varlist * {
+						if inlist("`: var label `v''","_al_check_sequence","Assertion Sequence Number") local ours 1
+					}
+				}
+				if `ours' == 0 {
+					noi di as text "Sheet `sheet' was not made by assertlist, so it is skipped."
+					continue
+				}
+				assertlist_replace_cells, excel(`excel') sheet(`sheet')
 				
 				* Determine if there are any replace statements
 				foreach v of varlist* {
@@ -148,11 +173,14 @@ program define assertlist_replace
 			}
 		}
 		
-		postclose mkt
+		postclose al_post_handle
 		
 		* If there are lines left from any sheet move on to the next steps
 		use "`fix'", clear
 		if `cleanup'==1 & `=_N' > 0 {
+			
+			qui count if strpos(comment,"* Not used:") == 1
+			if r(N) > 0 noi di as error "`r(N)' corrected value(s) could not be used. They are commented out in the .do file, with the reason."
 			
 			* Identify duplicates and conflicts
 			assertlist_replace_conflict, fixdata(`fix')
@@ -178,7 +206,6 @@ end
 ******							Clean up data							   *****
 ********************************************************************************
 ********************************************************************************
-capture program drop assertlist_replace_cleanup
 program assertlist_replace_cleanup
 
 	syntax , SHEET(string asis)	SHEETNUM(string asis) EXCEL(string asis) [DATASET1(string asis)]
@@ -218,7 +245,7 @@ program assertlist_replace_cleanup
 			}
 			
 			if "`v'"=="UserSpecifiedAdditionalInform" 	rename `v' _al_tag
-			if "`v'"=="AssertionSyntaxThatFailed" 		rename `v' _al_assertion_syntax
+			if inlist("`v'","AssertionSyntax","AssertionSyntaxThatFailed") 		rename `v' _al_assertion_syntax
 			if "`v'"=="AssertionSequenceNumber"			rename `v' _al_check_sequence
 			if "`v'"=="NumberofVariablesCheckedinA" 	rename `v' _al_num_var_checked
 			if "`v'"=="ObservationNumberinDataset" 		rename `v' _al_obs_number
@@ -271,7 +298,7 @@ program assertlist_replace_cleanup
 		
 		************************************************************************
 		
-		* drop any rows that have a correctected value but do not include an identifying variable or variable name
+		* drop any rows that have a corrected value but do not include an identifying variable or variable name
 		
 		* Determine if they have any corrective values
 		local corrected_vars
@@ -337,27 +364,8 @@ program assertlist_replace_cleanup
 				
 		drop have_corrected_value no_id no_var
 		
-		* If a row added by the user has no value type, look it up in DATASET1. Without the type,
-		* a correction to a string variable would be written without quotation marks.
-		* If the type cannot be found there, it stays blank
-		if "`dataset1'" != "" {
-			tempname lookup
-			frame create `lookup'
-			capture frame `lookup': use in 1 using "`dataset1'.dta"
-			forvalues i = 1/`c' {
-				forvalues n = 1/`=_N' {
-					if missing(_al_var_type_`i'[`n']) & !missing(_al_correct_var_`i'[`n']) {
-						local varname `=_al_var_`i'[`n']'
-						local vartype
-						frame `lookup' {
-							capture local vartype : type `varname'
-						}
-						replace _al_var_type_`i' = "`vartype'" in `n'
-					}
-				}
-			}
-			frame drop `lookup'
-		}
+		* Look up missing value types and convert dates
+		assertlist_replace_dates, num(`c') dataset1(`dataset1')
 		
 		* Run subprogram to populate replace statements in dataset and excel file
 		assertlist_pop_replace_statement, idlist(`idlist') //sheet(`sheet') excel(`excel') 
@@ -384,7 +392,7 @@ program assertlist_replace_cleanup
 		forvalues i = 1/`=_N' {
 			foreach id in `idlist' {
 				if "`=substr("`:type `id''",1,3)'"=="str" ///
-					replace tif = tif + " " + "`id'" + " " + "--" + strtrim(`id'[`i']) + "--" in `i'
+					replace tif = tif + " " + "`id'" + " " + "--" + strtrim(`: char `id'[al_code]'[`i']) + "--" in `i'
 				else {
 					assertlist_replace_exact `id'[`i']
 					replace tif = tif + " " + "`id'" + " " + "`exact'" in `i'
@@ -397,7 +405,6 @@ program assertlist_replace_cleanup
 		
 			forvalues n = 1/`=_al_num_var_checked[`i']' {
 				local tifvar `=_al_var_`n'[`i']' 
-				local tifvarval `=_al_correct_var_`n'[`i']'
 				
 				* status is for the whole row. If another variable in the row has no name,
 				* that must not stop the correction for this variable
@@ -407,10 +414,20 @@ program assertlist_replace_cleanup
 					else local st = cond(missing(_al_check_sequence[`i']),2,1)
 				}
 
+				* A value that cannot be used is commented out, with the reason
+				local comment : label status `st'
+				local ok = inlist(`st',1,2)
+				* The post file holds 2045 characters
+				if strlen(_al_replace_var_`n'[`i'] + idlist[`i'] + tif[`i']) > 2040 replace _al_reason_`n' = "This text is too long for the program, so it is not complete here." in `i'
+				if _al_reason_`n'[`i'] != "" {
+					local comment "* Not used: `=_al_reason_`n'[`i']'"
+					local ok 0
+				}
+
 				if `"`=_al_replace_var_`n'[`i']'"' != "" ///
-					post mkt (`"`sheet'"') (`sheetnum') (`i') (`n') (`"`tifvar' `=tif[`i']'"') ///
-					(`"`tifvar' `tifvarval' `=tif[`i']'"') (`"`=_al_assertion_syntax[`i']'"') ///
-					(`"`=_al_tag[`i']'"') (`"`=_al_replace_var_`n'[`i']'"') (`"`=_al_var_`n'[`i']'"') (`"`: label status `st''"')	((`"`: label make_corrections `=inlist(`st',1,2)''"'))
+					post al_post_handle (`"`sheet'"') (`sheetnum') (`i') (`n') (`"`tifvar' `=tif[`i']'"') ///
+					(`"`=_al_replace_var_`n'[`i']' `=tif[`i']'"') (`"`=_al_assertion_syntax[`i']'"') ///
+					(`"`=_al_tag[`i']'"') (`"`=_al_replace_var_`n'[`i']'`=idlist[`i']'"') (`"`=_al_var_`n'[`i']'"') (`"`comment'"') (`"`: label make_corrections `ok''"')
 			}
 		}
 	}
@@ -422,18 +439,27 @@ end
 ******					Populate Replace Statement						   *****
 ********************************************************************************
 ********************************************************************************
-capture program drop assertlist_pop_replace_statement
 program assertlist_pop_replace_statement
 
 	syntax , idlist(varlist) //sheet(string asis) excel(string asis) 
 	
 	qui {
 	
-		* Create a variable for the "if" poriton of the replace statement
+		* Write text IDs so that Stata reads them correctly
+		local k 0
+		foreach id in `idlist' {
+			local ++k
+			if "`=substr("`:type `id''",1,3)'"=="str" {
+				assertlist_replace_quote `id' _al_code_`k'
+				char `id'[al_code] _al_code_`k'
+			}
+		}
+
+		* Create a variable for the "if" portion of the replace statement
 		gen idlist="if "
 		forvalues i = 1/`=_N' {
 			foreach id in `idlist' {
-				if "`=substr("`:type `id''",1,3)'"=="str" replace idlist = idlist + " " + "`id'" + " == " + `"""' + `id'[`i'] + `"""' + " &" in `i'
+				if "`=substr("`:type `id''",1,3)'"=="str" replace idlist = idlist + " " + "`id'" + " == " + `: char `id'[al_code]'[`i'] + " &" in `i'
 				else {
 					assertlist_replace_exact `id'[`i']
 					local idname `id'
@@ -448,7 +474,7 @@ program assertlist_pop_replace_statement
 		
 		qui summarize _al_num_var_checked
 		forvalues i = 1/`=r(max)' {
-		    * Wipe out the values if !MISSING! used in correct value so the replace statment will make it missing
+		    * Wipe out the values if !MISSING! used in correct value so the replace statement will make it missing
 			if "`=substr("`:type _al_correct_var_`i''",1,3)'"=="str"{
 			    qui count if _al_correct_var_`i' == "!MISSING!"
 				if r(N) > 0 {
@@ -458,44 +484,227 @@ program assertlist_pop_replace_statement
 			}
 
 		    gen _al_replace_var_`i'=""
+			tempvar code
+			assertlist_replace_quote _al_correct_var_`i' `code'
 
 			* Try to remove the line by line replace statements
+			* The corrected values are all text here, so only the type of the variable matters
 			forvalues n = 1/`=_N' {
-				if !missing(_al_correct_var_`i') in `n' {
-					* Need to account for 4 different types of replace statements
-					* Variable being replaced and Corrected Variable are both Strings
-					if "`=substr(_al_var_type_`i'[`n'],1,3)'"=="str" & "`=substr("`:type _al_correct_var_`i''",1,3)'"=="str" { 
-						replace _al_replace_var_`i' = "replace `=_al_var_`i'[`n']' = " ///
-						+ `"""' + "`=_al_correct_var_`i'[`n']'" + `"""' + " " in `n'  
+				if !missing(_al_correct_var_`i'[`n']) {
+					* Variable being replaced is a String. The value `""""' was put there for !MISSING!
+					if "`=substr(_al_var_type_`i'[`n'],1,3)'"=="str" & _al_correct_var_`i'[`n'] != `""""' {
+						replace _al_replace_var_`i' = "replace `=_al_var_`i'[`n']' = " + `code'[`n'] + " " in `n'
 					}
-					
-					* Variable being replace is String but Corrected Variable is Numeric
-					if "`=substr(_al_var_type_`i'[`n'],1,3)'"=="str" & "`=substr("`: type _al_correct_var_`i''",1,3)'"!="str" {
-						assertlist_replace_exact _al_correct_var_`i'[`n']
-						replace _al_replace_var_`i' = "replace `=_al_var_`i'[`n']' = " ///
-						+ `"""' + "`exact'" + `"""' + " " in `n'  
+					else {
+						* Variable being replaced is Numeric, or a String set to missing
+						replace _al_replace_var_`i' = "replace `=_al_var_`i'[`n']' = " + _al_correct_var_`i'[`n'] + " " in `n'
 					}
-					
-					* Variable being replaced and Corrected Variable are both Numeric
-					if "`=substr(_al_var_type_`i'[`n'],1,3)'"!="str" & "`=substr("`: type _al_correct_var_`i''",1,3)'"!="str" { 
-						assertlist_replace_exact _al_correct_var_`i'[`n']
-						replace _al_replace_var_`i' = "replace `=_al_var_`i'[`n']' = " ///
-						+ "`exact'" + " " in `n'  
-					}
-					
-					* Variable being replaced is Numeric but Corrected Variable is String
-					if "`=substr(_al_var_type_`i'[`n'],1,3)'"!="str" & "`=substr("`: type _al_correct_var_`i''",1,3)'"=="str" {
-						replace _al_replace_var_`i' = "replace `=_al_var_`i'[`n']' = " ///
-						+ "`=_al_correct_var_`i'[`n']'" + " " in `n'  
-					}
-					
-					replace _al_replace_var_`i' = _al_replace_var_`i' + idlist if !missing(_al_replace_var_`i') in `n'
-					
 				}		
 			}
+			drop `code'
 		}
 	}
 	
+end
+
+********************************************************************************
+********************************************************************************
+******				Read each corrected value by its own type			   *****
+********************************************************************************
+********************************************************************************
+* import excel gives a column one type. If the column holds a date and other values,
+* either the date or the other values are changed. So read the type of each cell.
+* Each correction column becomes text. Two variables are added for each column:
+* 	_al_cell_kind_#		d date, t date and time, n number, s text
+* 	_al_cell_ms_#		date and time as a Stata %tc value
+program assertlist_replace_cells
+
+	syntax , EXCEL(string asis) SHEET(string asis)
+
+	qui {
+		local col 0
+		local k 0
+		foreach v of varlist * {
+			local ++col
+			local label : var label `v'
+			if strpos("`label'", "Blank Space") > 0 | strpos("`label'", "_al_correct") > 0 {
+				local ++k
+				tempvar text number numtext
+				gen _al_cell_kind_`k' = ""
+				gen double _al_cell_ms_`k' = .
+				gen double `number' = .
+				
+				* Start with the imported value. It is used if Excel does not give the type of a cell
+				if "`=substr("`:type `v''",1,3)'" == "str" {
+					gen `text' = `v'
+					replace _al_cell_kind_`k' = "s" if !missing(`v')
+				}
+				else {
+					gen `text' = ""
+					local fmt : format `v'
+					if substr("`fmt'",1,3) == "%tc" 		replace _al_cell_ms_`k' = `v'
+					else if substr("`fmt'",1,2) == "%t"		replace _al_cell_ms_`k' = cofd(`v')
+					else									replace `number' = `v'
+					replace _al_cell_kind_`k' = cond(mod(_al_cell_ms_`k',86400000) == 0, "d", "t") if !missing(_al_cell_ms_`k')
+					replace _al_cell_kind_`k' = "n" if !missing(`number')
+				}
+				
+				mata: assertlist_replace_read("`excel'.xlsx", "`sheet'", `col', "_al_cell_kind_`k'", "_al_cell_ms_`k'", "`number'")
+				
+				* Write numbers without rounding. This is the same rule as in assertlist_replace_exact
+				gen `numtext' = string(`number', "%21.0g") if !missing(`number')
+				foreach f in %16.0g %9.0g {
+					replace `numtext' = string(`number', "`f'") if !missing(`number') & real(string(`number', "`f'")) == `number'
+				}
+				replace `text' = "!MISSING!" if strupper(strtrim(`text')) == "!MISSING!" & _al_cell_kind_`k' == "s"
+				replace `text' = `numtext' if _al_cell_kind_`k' == "n"
+				replace `text' = string(_al_cell_ms_`k',"%tcDDmonCCYY") if _al_cell_kind_`k' == "d"
+				replace `text' = string(_al_cell_ms_`k',"%tcDDmonCCYY_HH:MM:SS") if _al_cell_kind_`k' == "t"
+				
+				label var `text' "`label'"
+				order `text', before(`v')
+				drop `v' `number' `numtext'
+				rename `text' `v'
+			}
+		}
+	}
+
+end
+
+********************************************************************************
+********************************************************************************
+******		Look up missing value types and convert dates to numbers	   *****
+********************************************************************************
+********************************************************************************
+* If a row added by the user has no value type, it comes from DATASET1. Without the type,
+* a correction to a string variable would be written without quotation marks.
+*
+* The unit of the variable (days or milliseconds) comes from its format in DATASET1. If
+* DATASET1 is not specified, it comes from the way assertlist wrote the original value.
+* _al_reason_# says why a corrected value cannot be used.
+program assertlist_replace_dates
+
+	syntax , NUM(int) [DATASET1(string asis)]
+	
+	qui {
+		tempname lookup ms
+		frame create `lookup'
+		if "`dataset1'" != "" capture frame `lookup': use in 1 using "`dataset1'.dta"
+		
+		forvalues i = 1/`num' {
+			gen _al_reason_`i' = ""
+			forvalues n = 1/`=_N' {
+				if !missing(_al_correct_var_`i'[`n']) {
+				
+					local varname `=_al_var_`i'[`n']'
+					local vartype
+					local varfmt
+					frame `lookup' {
+						capture local vartype : type `varname'
+						capture local varfmt : format `varname'
+					}
+					if missing(_al_var_type_`i'[`n']) replace _al_var_type_`i' = "`vartype'" in `n'
+					local vartype `=_al_var_type_`i'[`n']'
+					
+					* Find the unit: d days, c or C milliseconds, other (months, quarters...), none
+					local unit unknown
+					if "`varfmt'" != "" {
+						local unit none
+						if regexm("`varfmt'","^%-?t[^dcC]")	local unit other
+						if regexm("`varfmt'","^%-?t?d")		local unit d
+						if regexm("`varfmt'","^%-?tc")		local unit c
+						if regexm("`varfmt'","^%-?tC")		local unit C
+					}
+					else {
+						capture confirm string variable _al_original_var_`i'
+						if _rc != 0 {
+							if !missing(_al_original_var_`i'[`n']) local unit none
+						}
+						else if !missing(_al_original_var_`i'[`n']) {
+							local unit none
+							if ustrregexm(_al_original_var_`i'[`n'],"^\d{4}[mqwh]\d+$") 							local unit other
+							if ustrregexm(_al_original_var_`i'[`n'],"^\d\d/[A-Z][a-z][a-z]/\d{4}$") 					local unit d
+							if ustrregexm(_al_original_var_`i'[`n'],"^\d\d/[A-Z][a-z][a-z]/\d{4} \d\d:\d\d:\d\d$") 	local unit c
+						}
+					}
+					
+					local kind `=_al_cell_kind_`i'[`n']'
+					scalar `ms' = _al_cell_ms_`i'[`n']
+					local reason
+					
+					if substr("`vartype'",1,3) == "str" {
+						if inlist("`kind'","d","t") local reason Excel stored this value as a date, but the variable holds text. Format the cell as text and type it again.
+					}
+					else {
+						* A date typed as text is clear if the month is in letters
+						* If it is all numbers it is not clear, and Stata would divide
+						if "`kind'" == "s" {
+							if ustrregexm(_al_correct_var_`i'[`n'],"^\s*\d{1,2}[-/ ]?[A-Za-z]{3,9}[-/ ]?\d{4}\s*$") {
+								scalar `ms' = cofd(date(_al_correct_var_`i'[`n'],"DMY"))
+								if !missing(`ms') local kind d
+							}
+							if ustrregexm(_al_correct_var_`i'[`n'],"^\s*\d{1,2}[-/ ]?[A-Za-z]{3,9}[-/ ]?\d{4} +\d{1,2}:\d\d(:\d\d)?\s*$") {
+								local mask DMYhm
+								if ustrregexm(_al_correct_var_`i'[`n'],":\d\d:") local mask DMYhms
+								scalar `ms' = clock(_al_correct_var_`i'[`n'],"`mask'")
+								if !missing(`ms') local kind t
+							}
+							if ustrregexm(_al_correct_var_`i'[`n'],"^\s*\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}\s*$") {
+								local reason This looks like a date typed as text. Type it with the month in letters, such as 06/Jan/2025.
+							}
+						}
+						if inlist("`kind'","d","t") {
+							if "`unit'" == "d" & "`kind'" == "t" {
+								local reason A date with a time was typed, but the variable holds only a date.
+							}
+							else if "`unit'" == "other" {
+								local reason A date was typed, but the variable does not count days. Type the number that Stata uses.
+							}
+							else if "`unit'" == "unknown" & "`kind'" == "d" & "`vartype'" == "double" {
+								local reason The variable may hold a date, or a date with a time. Specify DATASET1 so the program can look it up.
+							}
+							else {
+								if "`unit'" == "C" 											scalar `ms' = Cofc(`ms')
+								else if "`unit'" == "d" | ("`kind'" == "d" & "`unit'" != "c") 	scalar `ms' = dofc(`ms')
+								replace _al_correct_var_`i' = strtrim(string(`ms',"%21.0f")) in `n'
+							}
+						}
+					}
+					* Other text cannot be used for a numeric variable. Text with a parenthesis is
+					* left as it is, because it may be a function such as td(06jan2025)
+					if "`reason'" == "" & "`vartype'" != "" & substr("`vartype'",1,3) != "str" & "`kind'" == "s" {
+						local typed = strtrim(_al_correct_var_`i'[`n'])
+						if missing(real(`"`macval(typed)'"')) & strpos(`"`macval(typed)'"',"(") == 0 & ///
+							!regexm(`"`macval(typed)'"',"^\.[a-z]?$") & `"`macval(typed)'"' != "!MISSING!" ///
+							local reason This is not a number, but the variable is numeric.
+					}
+					if "`reason'" != "" replace _al_reason_`i' = "`reason'" in `n'
+				}
+			}
+		}
+		frame drop `lookup'
+	}
+
+end
+
+********************************************************************************
+********************************************************************************
+******				Write text so that Stata reads it correctly			   *****
+********************************************************************************
+********************************************************************************
+* Quotation marks, ` and $ have a special meaning inside a .do file, so write them as char().
+* For example, 6" pipe is written as "6" + char(34) + " pipe"
+program assertlist_replace_quote
+
+	args old new
+	
+	local q char(34)
+	gen `new' = subinstr(`old', char(34), char(1), .)
+	replace `new' = subinstr(`new', char(96), `q' + " + char(96) + " + `q', .)
+	replace `new' = subinstr(`new', char(36), `q' + " + char(36) + " + `q', .)
+	replace `new' = subinstr(`new', char(1),  `q' + " + char(34) + " + `q', .)
+	replace `new' = `q' + `new' + `q'
+
 end
 
 ********************************************************************************
@@ -505,7 +714,6 @@ end
 ********************************************************************************
 * Puts the number in local `exact' in the calling program, using the shortest
 * format that gives back the same value. string() alone rounds at 8 digits.
-capture program drop assertlist_replace_exact
 program assertlist_replace_exact
 
 	tempname x
@@ -523,7 +731,6 @@ end
 ******					Identify conflicting replace statement	 		  *****
 ********************************************************************************
 ********************************************************************************
-capture program drop assertlist_replace_conflict
 program define assertlist_replace_conflict
 
 	syntax , FIXDATA(string asis)
@@ -562,7 +769,6 @@ end
 ******						Open .DO file						 		  *****
 ********************************************************************************
 ********************************************************************************
-capture program drop assertlist_replace_open
 program define assertlist_replace_open
 
 syntax , EXCEL(string asis) [ DOfile(string asis) COMMENTS(string asis) ///
@@ -577,7 +783,7 @@ syntax , EXCEL(string asis) [ DOfile(string asis) COMMENTS(string asis) ///
 								
 	* Open .DO file
 	capture file close replacement
-	file open replacement using `dofile'.do, text write replace
+	file open replacement using "`dofile'.do", text write replace
 	file write replacement "********************************************************************************" _n
 	file write replacement "********************************************************************************" _n
 	file write replacement "* This program was automatically written by the assertlist_replace command." _n
@@ -676,7 +882,6 @@ end
 ******					Put Replace statements in output				   *****
 ********************************************************************************
 ********************************************************************************
-capture program drop assertlist_replace_commands
 program assertlist_replace_commands
 
 	syntax , NUM(string asis) FIXDATA(string asis)
@@ -688,7 +893,7 @@ program assertlist_replace_commands
 		* Create variable with dofile order
 		gen dofile=string(sheetnum) + "_" + string(row) + "_" + string(varnum) 
 		
-		* Put in order in which it was received
+		* Put in order by sheet, row and variable. This is text order, so row 10 comes before row 2
 		sort dofile, stable
 		save, replace
 		
@@ -779,4 +984,44 @@ program assertlist_replace_commands
 			}
 		}
 	}	
+end
+
+********************************************************************************
+********************************************************************************
+******				Read the type and value of cells in one column		   *****
+********************************************************************************
+********************************************************************************
+version 16
+mata:
+void assertlist_replace_read(string scalar file, string scalar sheet, real scalar col,
+	string scalar kind, string scalar ms, string scalar number)
+{
+	class xl scalar		b
+	string colvector	type
+	real scalar			i, x
+
+	b = xl()
+	b.load_book(file)
+	b.set_sheet(sheet)
+	type = b.get_cell_type((2, st_nobs()+1), col)
+	for (i = 1; i <= st_nobs(); i++) {
+		if (type[i] == "date" | type[i] == "datetime") {
+			// Excel counts days from 31dec1899 and has a day 29feb1900 that did not exist
+			x = b.get_number(i+1, col)
+			x = round((x - 21916 + (x < 60)) * 86400000)
+			st_store(i, ms, x)
+			st_sstore(i, kind, (mod(x, 86400000) == 0 ? "d" : "t"))
+		}
+		else if (type[i] == "numeric") {
+			st_store(i, ms, .)
+			st_store(i, number, b.get_number(i+1, col))
+			st_sstore(i, kind, "n")
+		}
+		else if (type[i] == "string") {
+			st_store(i, ms, .)
+			st_sstore(i, kind, "s")
+		}
+	}
+	b.close_book()
+}
 end
