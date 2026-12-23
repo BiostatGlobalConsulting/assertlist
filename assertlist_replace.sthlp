@@ -3,6 +3,7 @@
 {vieweralsosee "[D] assert" "mansection D assert"}{...}
 {viewerjumpto "Syntax" "assertlist_replace##syntax"}{...}
 {viewerjumpto "Description" "assertlist_replace##description"}{...}
+{viewerjumpto "Limitations" "assertlist_replace##limitations"}{...}
 {viewerjumpto "Examples" "assertlist_replace##examples"}{...}
 {viewerjumpto "Names used by the program" "assertlist_replace##names"}{...}
 {title:Title}
@@ -119,6 +120,44 @@ It cannot be the same file as {cmd:DATASET1}. {p_end}
         {bf: path and file name. Do {it:NOT} include double quotes around the path and filename for output excel file. You do not need to include the extensions .xlsx, .dta or .do. }{p_end}
 
 {hline}
+
+{marker limitations}{...}
+{title:Limitations}
+
+{pstd} {bf:Text that begins with an apostrophe,} such as {it:'Ain Defla}. If it is a corrected value, {cmd:assertlist_replace} may stop 
+with the error {it:type mismatch} and write no .do file, or write a statement that is not complete. Leave the cell empty and write that 
+statement yourself, such as {cmd:replace town = char(39) + "Ain Defla" if id == 5}. If it is the value of an ID variable, the .do file 
+has a statement that is not complete and stops there. Use a different ID variable. An apostrophe later in the text, as in {it:Ta'izz}, 
+is not a problem. {p_end}
+
+{pstd} {bf:Conflicts between sheets with different IDLISTs are not found.} If the same value of the same row is corrected on two sheets, 
+and the sheets have different {cmd:IDLIST}s, the .do file makes both changes and the last one stays. Use the same {cmd:IDLIST} for all 
+sheets. {p_end}
+
+{pstd} {bf:Notes typed with a number.} If a corrected value for a numeric variable has a parenthesis, as in {it:25 (per mother)}, it 
+goes into the .do file as it is, because it may be a Stata function such as td(06jan2025). The .do file then stops at that line with an 
+error, and the corrections after it are not made. Type only the number, and put the note in a column that you add on the right. {p_end}
+
+{pstd} {bf:TRUE and FALSE.} If you type TRUE or FALSE in Excel for a string variable, the corrected value becomes 1 or 0, with a note 
+that begins with {cmd:Check}. Format the cell as text before you type. {p_end}
+
+{pstd} {bf:The same number typed as text in two ways.} If one cell has the text 25 and another has the text 25.0 for the same value, 
+they are listed as a conflict. {p_end}
+
+{pstd} {bf:Missing ID values.} The workbook does not show which missing value a numeric ID has, so the statement uses {cmd:missing()}. 
+If two rows differ only in that one ID is . and the other is .a, a correction for one of them changes both. {p_end}
+
+{pstd} {bf:Names of ID variables.} If an ID variable is named status, idlist, tif, num_vars, no_id, no_var, have_corrected_value or 
+make_corrections, {cmd:assertlist_replace} stops with return code 110. {p_end}
+
+{pstd} {bf:The same assertion with two tags.} If you use the same assertion twice on one sheet with different {cmd:TAG}s, the .do file 
+shows only one of the tags. {p_end}
+
+{pstd} {bf:Workbooks that are open or read-only.} Close the workbook in Excel before you run {cmd:assertlist_replace}. Otherwise it 
+stops with an error, such as {it:could not be saved}. {p_end}
+
+{pstd} {bf:Quotation marks around file names.} If you put quotation marks around a name in {cmd:EXCEL}, the program stops and says that 
+the spreadsheet does not exist, even if it does. {p_end}
 
 {marker examples}{...}
 {title:Examples}

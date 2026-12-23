@@ -3,6 +3,7 @@
 {vieweralsosee "[D] assert" "mansection D assert"}{...}
 {viewerjumpto "Syntax" "assertlist_cleanup##syntax"}{...}
 {viewerjumpto "Description" "assertlist_cleanup##description"}{...}
+{viewerjumpto "Limitations" "assertlist_cleanup##limitations"}{...}
 {viewerjumpto "Examples" "assertlist_cleanup##examples"}{...}
 {viewerjumpto "Names used by the program" "assertlist_cleanup##names"}{...}
 {title:Title}
@@ -158,6 +159,28 @@ In files cleaned before version 1.21, {it:Assertion Syntax} is named {it:Asserti
 {pmore} Reference {help assertlist_export_ids} for column value details. {p_end}
 
 {hline}
+
+{marker limitations}{...}
+{title:Limitations}
+
+{pstd} {bf:Do not put quotation marks around NAME.} Write {cmd:name(newname)}, not {cmd:name("newname")}. With quotation marks around a 
+name that is one word, {cmd:assertlist_cleanup} does not make a copy. It changes the original workbook instead, as if you had not 
+specified {cmd:NAME}, and there is no error message. You then cannot add new {cmd:assertlist} output to the original workbook. If the 
+name has spaces or a folder path, quotation marks cause an error and the original workbook is not changed. A name with spaces does not 
+need them: {cmd:name(my new file)}. {p_end}
+
+{pstd} {bf:Workbooks that are open or read-only.} Close the workbook in Excel before you run {cmd:assertlist_cleanup}. Otherwise it 
+stops with an error, such as {it:could not be saved}, unless you specify {cmd:NAME}. {p_end}
+
+{pstd} {bf:Quotation marks around file names.} If you put quotation marks around a name in {cmd:EXCEL}, the program stops and says that 
+the spreadsheet does not exist, even if it does. {p_end}
+
+{pstd} {bf:Decimal commas.} After {cmd:set dp comma}, {cmd:IDSORT} changes corrected values with decimals that were already typed, such 
+as 1,5, to text. {help assertlist_replace} then comments them out, with the reason. Run {cmd:assertlist_cleanup} before anyone types 
+corrections. {p_end}
+
+{pstd} {bf:Dates in columns that you added.} {cmd:FORMAT} removes the date format from dates in your own columns on sheets made without 
+{help assertlist##fix:FIX}, so Excel shows them as numbers. Choose a date format in Excel to see them as dates again. {p_end}
 
 {marker examples}{...}
 {title:Examples}
