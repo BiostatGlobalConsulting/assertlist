@@ -22,4 +22,6 @@ Stata 16 or later.
 
 ## Getting started
 
-Type `help assertlist` in Stata. For a longer demonstration, move to an empty folder with `cd` and run `assertlist demo.do`.
+Type `help assertlist` in Stata. For a longer demonstration, move to an empty folder with `cd` and run the demo file from the folder where you put it, such as:
+
+`do "C:/my folder/assertlist/assertlist demo.do"`
