@@ -3,6 +3,7 @@
 {vieweralsosee "[D] assert" "mansection D assert"}{...}
 {viewerjumpto "Syntax" "assertlist_export_ids##syntax"}{...}
 {viewerjumpto "Description" "assertlist_export_ids##description"}{...}
+{viewerjumpto "Limitations" "assertlist_export_ids##limitations"}{...}
 {viewerjumpto "Examples" "assertlist_export_ids##examples"}{...}
 {viewerjumpto "Names used by the program" "assertlist_export_ids##names"}{...}
 {title:Title}
@@ -89,6 +90,18 @@ Leave {cmd:format} out if the file is large: the program runs faster and avoids 
 {pmore2} {bf:NOTE: `#' will be 1 up to `_al_number_assertions_failed' for that line}{p_end}
 
 {hline}
+
+{marker limitations}{...}
+{title:Limitations}
+
+{pstd} {bf:Workbooks that are open or read-only.} Close the workbook in Excel before you run {cmd:assertlist_export_ids}. Otherwise it 
+stops with an error, such as {it:could not be saved}. {p_end}
+
+{pstd} {bf:Quotation marks around file names.} If you put quotation marks around a name in {cmd:EXCEL}, the program stops and says that 
+the spreadsheet does not exist, even if it does. {p_end}
+
+{pstd} {bf:More than 110 failed assertions in one row.} In a file that has been through {help assertlist_cleanup}, some column names 
+have the wrong ending, such as 111st. The results are not affected. {p_end}
 
 {marker examples}{...}
 {title:Examples}

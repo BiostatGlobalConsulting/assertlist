@@ -3,6 +3,7 @@
 {vieweralsosee "[D] assert" "mansection D assert"}{...}
 {viewerjumpto "Syntax" "assertlist##syntax"}{...}
 {viewerjumpto "Description" "assertlist##description"}{...}
+{viewerjumpto "Limitations" "assertlist##limitations"}{...}
 {viewerjumpto "Examples" "assertlist##examples"}{...}
 {viewerjumpto "Names used by the program" "assertlist##names"}{...}
 {title:Title}
@@ -346,6 +347,52 @@ The columns are hidden, not deleted. To see them, unhide the columns in Excel. {
 {pmore2} 8. {help assertlist##sheet:SHEET} already exists and has a different {help assertlist##idlist:IDlist}, or, 
             with {help assertlist##fix:FIX}, a different {help assertlist##list:LIST}. {p_end}
 {pmore2} 9. You added columns to a {help assertlist##fix:FIX} sheet, and the new {help assertlist##checklist:CHECKlist} would need their space. {p_end}
+
+{marker limitations}{...}
+{title:Limitations}
+
+{pstd} {bf:Assertions are about variables, not returned results.} {cmd:assertlist} checks assertions about the variables in the dataset. 
+It is not meant for assertions that use results returned by another command, such as {cmd:r(mean)} or {cmd:e(sample)}, in {it:exp} or in 
+{cmd:if}. {cmd:assertlist} runs other commands before it evaluates the assertion, so those results may have changed or may be gone. The 
+wrong rows can be listed, or every row can pass, and there is no error message. {p_end}
+
+{pstd} If a limit comes from a returned result, save it first and use the saved value: {p_end}
+{phang2}{cmd:. summarize price}{p_end}
+{phang2}{cmd:. local top = r(mean) + 2*r(sd)}{p_end}
+{phang2}{cmd:. assertlist price < `top', idlist(make) list(price)}{p_end}
+
+{pstd} For an estimation sample, make a variable: {p_end}
+{phang2}{cmd:. generate byte insample = e(sample)}{p_end}
+{phang2}{cmd:. assertlist price < 9000 if insample == 1, idlist(make) list(price)} {p_end}
+
+{pstd} {bf:Text that begins with an apostrophe.} An assertion cannot include text such as {cmd:"'Ain Defla"}, with an apostrophe right 
+after the quotation mark. Write {cmd:char(39) + "Ain Defla"} instead. Such text is also a problem in an ID variable or as a corrected 
+value. See {help assertlist_replace##limitations:assertlist_replace}. {p_end}
+
+{pstd} {bf:Sheet names in other alphabets.} The limits of 31 characters, and 27 with {cmd:FIX}, are counted in bytes. A letter with an 
+accent, or a Cyrillic or Arabic letter, uses 2 bytes, and a Chinese character uses 3. A longer name is cut, and if the cut falls inside 
+a character, {cmd:assertlist} may stop with an error after the summary sheet lists the results. Use short sheet names: with {cmd:FIX}, 
+at most 13 Cyrillic or Arabic letters or 9 Chinese characters. {p_end}
+
+{pstd} {bf:Different IDLISTs in one workbook.} {help assertlist_replace} does not find conflicts between sheets that have different 
+IDLISTs. Use the same {cmd:IDLIST} for every assertion that has {cmd:FIX}. {p_end}
+
+{pstd} {bf:Names of ID variables.} If you will use {help assertlist_replace}, do not use an ID variable named status, idlist, tif, 
+num_vars, no_id, no_var, have_corrected_value or make_corrections. {p_end}
+
+{pstd} {bf:Quotation marks in TAG} are left out of the output. {p_end}
+
+{pstd} {bf:Empty sheets.} If {cmd:SHEET} is the name of an empty sheet that is already in the workbook, {cmd:assertlist} stops with 
+return code 102. {p_end}
+
+{pstd} {bf:Size.} An Excel sheet has 1,048,576 rows. If more observations than that contradict the assertion, {cmd:assertlist} stops 
+with an error, although the summary sheet says that the results are on a sheet. {p_end}
+
+{pstd} {bf:Workbooks that are open or read-only.} Close the workbook in Excel before you run {cmd:assertlist}. Otherwise it stops with 
+an error, such as {it:could not be saved}. {p_end}
+
+{pstd} {bf:Quotation marks around file names.} If you put quotation marks around a name in {cmd:EXCEL}, the program stops with an error 
+that does not name the cause, such as {it:type mismatch}. {p_end}
 
 {marker examples}{...}
 {title:Examples}
