@@ -1,0 +1,30 @@
+v 3
+d assertlist. List observations that contradict an assertion, and correct them
+d
+d assertlist lists the observations that contradict an assertion, on the screen
+d or in an Excel workbook where someone can type corrections. Three companion
+d programs work with the workbook: assertlist_cleanup makes it easier to read,
+d assertlist_export_ids adds a sheet with one row for each dataset row that
+d failed any assertion, and assertlist_replace turns the corrections into a
+d .do file.
+d
+d KW: data cleaning
+d KW: assert
+d KW: Excel
+d
+d Requires: Stata version 16
+d
+d Distribution-Date: 20261223
+d
+d Authors: Mary Kay Trimner and Dale Rhoda, Biostat Global Consulting
+d Support: email Dale.Rhoda@biostatglobal.com
+d
+f assertlist.ado
+f assertlist.sthlp
+f assertlist_cleanup.ado
+f assertlist_cleanup.sthlp
+f assertlist_export_ids.ado
+f assertlist_export_ids.sthlp
+f assertlist_replace.ado
+f assertlist_replace.sthlp
+f assertlist_demo.do

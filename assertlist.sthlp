@@ -397,7 +397,7 @@ that does not name the cause, such as {it:type mismatch}. {p_end}
 {marker examples}{...}
 {title:Examples}
 
-{pstd} These examples use Stata's auto dataset. The Excel files go to the current folder. For a longer demonstration, see the file {cmd:assertlist demo.do}, which comes with the 
+{pstd} These examples use Stata's auto dataset. The Excel files go to the current folder. For a longer demonstration, see the file {cmd:assertlist_demo.do}, which comes with the 
 programs. {p_end}
 
 {pstd} {bf:1. List rows on the screen} {p_end}
