@@ -1,4 +1,4 @@
-*! assertlist_export_ids version 1.09 - Biostat Global Consulting - 2026-12-22
+*! assertlist_export_ids version 1.10 - Biostat Global Consulting - 2026-12-22
 
 * This program can be used after assertlist or assertlist_cleanup to grab the list of IDs
 * that failed all assertions in a spreadsheet and export to single tab.
@@ -43,6 +43,7 @@
 *										Renamed the Mata object b to al_b, so a user's Mata object is not overwritten
 *										Corrected typos
 *										Reads the new column name Assertion Syntax as well as Assertion Syntax That Failed
+* 2026-12-22	1.10	Claude for D Rhoda	Column names are written all at once
 *******************************************************************************
 *
 * Contact Dale Rhoda (Dale.Rhoda@biostatglobal.com) with comments & suggestions.
@@ -345,9 +346,10 @@ program define assertlist_export_ids_clean_up
 				local header Assertion Tag or Syntax for `i'`abbreviation' Failed Assertion
 			}
 			
-			mata: assertlist_export_ids_header("`excel'.xlsx", "`sheet'", `n', "`header'")
+			local head`n' `header'
 			local ++n
 		}
+		mata: assertlist_export_ids_header("`excel'.xlsx", "`sheet'", `=`n'-1')
 	}
 end
 
@@ -357,17 +359,23 @@ end
 ********************************************************************************
 ********************************************************************************
 * This is used in place of putexcel, because putexcel set would replace the workbook that
-* the user may have chosen with putexcel set
+* the user may have chosen with putexcel set. The names are in locals head1, head2, ...
+* All are written at once, because opening and saving the file for each one is slow
 version 16
 mata:
-void assertlist_export_ids_header(string scalar file, string scalar sheet, real scalar col, string scalar text)
+void assertlist_export_ids_header(string scalar file, string scalar sheet, real scalar cols)
 {
-	class xl scalar b
+	class xl scalar		b
+	string rowvector	names
+	real scalar			j
+
+	names = J(1, cols, "")
+	for (j = 1; j <= cols; j++) names[j] = st_local("head" + strofreal(j))
 
 	b = xl()
 	b.load_book(file)
 	b.set_sheet(sheet)
-	b.put_string(1, col, text)
+	b.put_string(1, 1, names)
 	b.close_book()
 }
 end

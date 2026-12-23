@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 2.26 22Dec2026}{...}
+{* *! version 2.27 22Dec2026}{...}
 {vieweralsosee "[D] assert" "mansection D assert"}{...}
 {viewerjumpto "Syntax" "assertlist##syntax"}{...}
 {viewerjumpto "Description" "assertlist##description"}{...}
@@ -264,6 +264,8 @@ in a row are changed to one. {p_end}
             {it: populated later by the data manager, with a correct value that }
 			{it: should update the dataset's current errant value.} {p_end}
 
+{pmore} You can add your own columns, such as notes, to the right of these columns. {p_end}
+
 {pmore} {bf:Note: If the data manager fills in a correct value and the {cmd:assertlist_replace} program is run, the replace syntax is placed into a .do file for data cleaning purposes.} (See
 {help assertlist_replace}.) {p_end}
 {marker idlist}
@@ -306,6 +308,8 @@ Dates are allowed in {bf:LIST} and {bf:CHECKlist}. {p_end}
 When {cmd:format} is specified the file will be formatted with text, color and width options making the spreadsheet easy for the user to read.  
 Leave {cmd:format} out if the file is large: the program runs faster and avoids Excel formatting errors. {p_end}
 
+{pmore} With {cmd:format} and {help assertlist##fix:FIX}, the yellow cells for string variables have Excel's text format, so a value such as 0005 keeps its zeros. {p_end}
+
 {pmore2} {bf:NOTE: If a SHEET is formatted during a prior {help assertlist} run this formatting will not be undone.}
 {bf:If a later run sends output to an unformatted SHEET and specifies {it:format}, assertlist will {it:ADD} formatting to that sheet.} {p_end}
 
@@ -337,6 +341,7 @@ The columns are hidden, not deleted. To see them, unhide the columns in Excel. {
 {pmore2} 7. {help assertlist##idlist:IDlist} includes a variable with a date or time format. {p_end}
 {pmore2} 8. {help assertlist##sheet:SHEET} already exists and has a different {help assertlist##idlist:IDlist}, or, 
             with {help assertlist##fix:FIX}, a different {help assertlist##list:LIST}. {p_end}
+{pmore2} 9. You added columns to a {help assertlist##fix:FIX} sheet, and the new {help assertlist##checklist:CHECKlist} would need their space. {p_end}
 
 {marker examples}{...}
 {title:Examples}
@@ -373,8 +378,8 @@ programs. {p_end}
 
 {pmore} {bf:Global macro:} {cmd:AL_SEQ} holds the sequence number of the most recent assertion. {p_end}
 
-{pmore} {bf:Mata objects,} only if you specify {help assertlist##format:FORMAT}: {cmd:al_b}, {cmd:bold_font}, {cmd:assertlist_header}, {cmd:format_width_#}, {cmd:format_hide_#} 
-and {cmd:format_highlight}. 
+{pmore} {bf:Mata objects,} only if you specify {help assertlist##format:FORMAT}: {cmd:al_b}, {cmd:bold_font}, {cmd:assertlist_header}, {cmd:format_width_#}, {cmd:format_hide_#}, 
+{cmd:format_highlight} and {cmd:format_highlight_text}. 
 The object {cmd:al_b} holds the open Excel workbook and the others hold numbers for its fonts and formats. 
 The # is a number, and there may be several. {cmd:mata clear} removes them, along with your own Mata objects. {p_end}
 
