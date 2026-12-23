@@ -1,0 +1,5 @@
+v 3
+d Biostat Global Consulting
+d Stata commands for checking and cleaning data
+d https://github.com/BiostatGlobalConsulting/assertlist
+p assertlist List observations that contradict an assertion, and correct them
