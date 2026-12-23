@@ -1,4 +1,4 @@
-*! assertlist version 2.25 - Mary Kay Trimner & Dale Rhoda - 2026-12-22
+*! assertlist version 2.26 - Mary Kay Trimner & Dale Rhoda - 2026-12-22
 *******************************************************************************
 * Change log
 * 				Updated
@@ -47,9 +47,9 @@
 *											cleaned up syntax to see if is an assertlist "fix" tab	
 *											Added IDS option to export list of IDs to a tab (removed in 2.17)
 * 2020-09-10	2.17	MK Trimner			Added idlist to nonfix excel option
-*											and made other adjustments to accomodate this change
+*											and made other adjustments to accommodate this change
 *											cleaned up error message that references keep to include list option
-*											cleaned up comments on summry tab/screen
+*											cleaned up comments on summary tab/screen
 *											Removed comment to sheet_name in Assertlist_summary if all lines passed
 *											Removed sections to export ids for all tabs as made a separate program
 * 2021-03-31	2.18	MK Trimner			Added formatting option to prevent excel errors and speed up run
@@ -90,6 +90,14 @@
 *											Corrected message when dataset already has _al_obs_number
 *											A LIST name that begins another variable's name, such as hh and hhsize,
 *											no longer puts values under the wrong name when output is added to a sheet
+* 2026-12-22	2.26	Claude for D Rhoda	Removed the lines that began with capture program drop
+*											A variable can be in both IDLIST and LIST, or listed twice, with FIX
+*											Exit with a message, before anything is written, if SHEET has a character that
+*											is not allowed or if the dataset has a variable name that assertlist creates
+*											Column names are written without putexcel, so the user's own putexcel set is kept
+*											Renamed the global SEQUENCE to AL_SEQ, so a user's global is not overwritten
+*											Renamed the Mata object b to al_b, so a user's Mata object is not overwritten
+*											Corrected typos. The message about FIX no longer says that IDLIST is required
 *******************************************************************************
 *
 * Contact Dale Rhoda (Dale.Rhoda@biostatglobal.com) with comments & suggestions.
@@ -127,7 +135,7 @@ program assertlist
 		gen _al_tag = "`tag'"
 			
 		* Create variable that shows check sequence
-		gen _al_check_sequence=$SEQUENCE
+		gen _al_check_sequence=$AL_SEQ
 		
 		* If it is an invalid assertion, exit the program
 		if _rc!=0 {
@@ -194,7 +202,6 @@ program assertlist
 				check(`checklist') id(`idlist') sheetexists(`sheetexists') ///
 				hold(`hold') row(`row') num(`num') orgvarlist(`orgvarlist') `fixpassthrough' `format'
 				
-			* If excel is not specific, display results
 			* If EXCEL option is not specified, display results on screen
 			if "`excel'"==""  {
 			    
@@ -227,7 +234,6 @@ end
 ********************************************************************************
 ********************************************************************************
 
-capture program drop assertion_rows
 program assertion_rows
 
 	syntax anything(equalok) [if] [in]
@@ -242,7 +248,6 @@ end
 ********************************************************************************
 ********************************************************************************
 
-capture program drop check_options
 program check_options
 
 syntax [, KEEP(varlist) LIST(varlist) IDlist(varlist) CHECKlist(varlist) ///
@@ -250,6 +255,18 @@ syntax [, KEEP(varlist) LIST(varlist) IDlist(varlist) CHECKlist(varlist) ///
 	qui {	   
 		* Running syntax checks...
 		local exitflag 0
+		
+		* Check for characters that cannot be in the name of a sheet
+		* This is first because some of them would cause an error below
+		local badchar 0
+		foreach n in 34 39 42 47 58 63 91 92 93 96 {
+			if strpos(`"`macval(sheet)'"', char(`n')) > 0 local badchar 1
+		}
+		if `badchar' == 1 {
+			noi di as error `"SHEET cannot contain an apostrophe, a quotation mark or any of these characters: : \ / ? * [ ]"'
+			noi di as error "Exiting program"
+			exit 99
+		}
 		
 		* The list option is a synonym for the keep option; park
 		* the contents of list inside keep before proceeding
@@ -285,9 +302,12 @@ syntax [, KEEP(varlist) LIST(varlist) IDlist(varlist) CHECKlist(varlist) ///
 				gen _al_obs_number = _n
 				label variable _al_obs_number "Dataset row number"
 				local idlist _al_obs_number `idlist'
+				local idlist : list uniq idlist
 				save "`hold'", replace
 			}
 		*}
+		
+		local checklist : list uniq checklist
 		
 		* Dates cannot be IDs: they are written to Excel as text, so assertlist_replace
 		* could not use them to find the row
@@ -308,7 +328,7 @@ syntax [, KEEP(varlist) LIST(varlist) IDlist(varlist) CHECKlist(varlist) ///
 		* If FIX is populated, check required variables
 		if "`fix'"!="" & ("`idlist'"=="" | "`checklist'"=="" | "`excel'"=="" ) {
 			noi di as error "Assertlist error: You must specify the " ///
-							"IDLIST, CHECKLIST, and EXCEL options with the FIX option."
+							"CHECKLIST and EXCEL options with the FIX option."
 			noi di as text "`msg'"
 							
 			local exitflag 1
@@ -358,6 +378,7 @@ syntax [, KEEP(varlist) LIST(varlist) IDlist(varlist) CHECKlist(varlist) ///
 		* And create a variable with both lists
 		local idandkeeplist `idlist' 
 		if "`fix'" != "" local idandkeeplist `idandkeeplist' `keep'
+		local idandkeeplist : list uniq idandkeeplist
 		local idlistpluskeep IDLIST
 		if "`keep'"!="" & "`fix'" != "" local idlistpluskeep IDLIST and LIST
 	
@@ -375,7 +396,7 @@ syntax [, KEEP(varlist) LIST(varlist) IDlist(varlist) CHECKlist(varlist) ///
 			}
 		}
 		
-		* Add additional vars that will be created to th is local
+		* Add additional vars that will be created to this local
 		local varcheck tag check_sequence assertion_syntax `varlist_fix'
 		
 		* Create local of unique keep idlist and checklist variables
@@ -406,6 +427,19 @@ syntax [, KEEP(varlist) LIST(varlist) IDlist(varlist) CHECKlist(varlist) ///
 			}
 		}
 		
+		* These names cannot be anywhere in the dataset
+		foreach l in asrt assertion_syntax tag check_sequence {
+			local v _al_`l'
+			capture confirm variable `v', exact
+			if _rc == 0 & !`: list v in varkeep' {
+				noi di as error "Assertlist error: This dataset already contains a variable named `v'."
+				noi di as error "The assertlist program always generates a variable with that name."
+				noi di as error "Rename or drop variable `v' and rerun assertlist."
+				noi di as text "`msg'"
+				local exitflag 1
+			}
+		}
+		
 		* Check to see if IDLIST provided uniquely identifies respondent
 		* If it does not, send warning to screen
 		* _al_obs_number is always unique, so check only the variables the user listed
@@ -428,8 +462,8 @@ syntax [, KEEP(varlist) LIST(varlist) IDlist(varlist) CHECKlist(varlist) ///
 			}
 		}
 	
-		* Set global SEQUENCE to 1 as default
-		global SEQUENCE 1
+		* Set global AL_SEQ to 1 as default
+		global AL_SEQ 1
 		
 		* Clean up excel file to remove extension
 		* Check to see if excel sheet already exists
@@ -481,12 +515,12 @@ syntax [, KEEP(varlist) LIST(varlist) IDlist(varlist) CHECKlist(varlist) ///
 					exit 99
 				}
 				summarize _al_check_sequence
-				global SEQUENCE `=r(max) + 1'
+				global AL_SEQ `=r(max) + 1'
 			}
 			
 			* check to see if SHEET needs to be changed to SEQUENCE NUMBER
-			if "`sheet'" == "" 		local sheet $SEQUENCE
-			if "`sheet'" == "_fix" 	local sheet ${SEQUENCE}_fix
+			if "`sheet'" == "" 		local sheet $AL_SEQ
+			if "`sheet'" == "_fix" 	local sheet ${AL_SEQ}_fix
 			
 			* If SHEET does not exist, set local ROW to 2
 			if `sheetexists'==0 local row 2
@@ -583,7 +617,6 @@ end
 ********************************************************************************
 ********************************************************************************
 
-capture program drop write_xl_summary
 program define write_xl_summary
 
 	syntax, ASSERTION(string asis) EXCEL(string asis) HOLD(string asis) ///	
@@ -624,20 +657,20 @@ program define write_xl_summary
 			noi di as text "All observations passed the assertion."
 			
 				
-			post `handle' ($SEQUENCE) (`"`assertion'"') ("`=_al_tag'") ///
+			post `handle' ($AL_SEQ) (`"`assertion'"') ("`=_al_tag'") ///
 				(`=`passed' + `num_fail'') (`passed') (`num_fail') ///
 				("All observations passed the assertion.") ///
 				("") /// //("Tab `sheet' will not contain any output for this assertion") ///
 				("`idlist2'") ("`keep'") ("`checklist'")	
 		}
 		else {
-			noi di "`sheetmsg'${SEQUENCE}"
+			noi di "`sheetmsg'${AL_SEQ}"
 						
 			if `num_fail' == 1 {
 				noi di as text ///
 				"`num_fail' observation failed the assertion; see tab `sheet' for more details."
 				
-				post `handle' ($SEQUENCE) (`"`assertion'"') ("`=_al_tag'") ///
+				post `handle' ($AL_SEQ) (`"`assertion'"') ("`=_al_tag'") ///
 					(`=`passed' + `num_fail'') (`passed') (`num_fail') ///
 				("`num_fail' observation failed the assertion. See appropriate tab for details.") ///
 				("`sheet'") ("`idlist2'") ("`keep'") ("`checklist'")	
@@ -647,7 +680,7 @@ program define write_xl_summary
 				noi di as text ///
 				"`num_fail' observations failed the assertion; see tab `sheet' for more details."
 				
-				post `handle' ($SEQUENCE) (`"`assertion'"') ("`=_al_tag'") ///
+				post `handle' ($AL_SEQ) (`"`assertion'"') ("`=_al_tag'") ///
 					(`=`passed' + `num_fail'') (`passed') (`num_fail') ///
 				("`num_fail' observations failed the assertion. See appropriate tab for details") ("`sheet'") ///
 				("`idlist2'") ("`keep'") ("`checklist'")	
@@ -663,7 +696,7 @@ program define write_xl_summary
 		
 		* Export results to Summary tab
 		if `summaryexists'==1 export excel using "`excel'.xlsx", sheet("Assertlist_Summary") ///
-			sheetmodify cell(A`=$SEQUENCE+1')  
+			sheetmodify cell(A`=$AL_SEQ+1')  
 		
 		if `summaryexists'==0 export excel using "`excel'.xlsx", sheet("Assertlist_Summary") ///
 						sheetreplace cell(A1) firstrow(variable)
@@ -679,7 +712,6 @@ end
 ********************************************************************************
 ********************************************************************************
 
-capture program drop trimdown
 program define trimdown
 
 	syntax ,  KEEP(varlist) HOLD(string asis) IDlist(varlist)
@@ -705,7 +737,6 @@ end
 ********************************************************************************
 ********************************************************************************
 
-capture program drop write_fix_sheet
 program define write_fix_sheet
 
 syntax, EXCEL(string asis) SHEET(string asis) IDlist(varlist) CHECKlist(varlist) ///
@@ -775,10 +806,7 @@ syntax, EXCEL(string asis) SHEET(string asis) IDlist(varlist) CHECKlist(varlist)
 			if "`newvarlist'"!="`orgvarlist'" {
 				local c 1
 				foreach v in `newvarlist'  {
-					putexcel set "`excel'.xlsx", modify sheet("`sheet'")
-					
-					mata: st_local("xlcolname", invtokens(numtobase26(`c')))
-					putexcel `xlcolname'1 = ("`v'")
+					mata: assertlist_header("`excel'.xlsx", "`sheet'", `c', "`v'")
 					
 					local ++c
 				}
@@ -793,7 +821,10 @@ syntax, EXCEL(string asis) SHEET(string asis) IDlist(varlist) CHECKlist(varlist)
 		* Format the spreadsheet
 
 		* Identify which columns will be highlighted
-		local hi `=`=wordcount("`idlist' `keep'")' + 8'
+		* A variable that is in both IDLIST and LIST has only one column
+		local idandkeep `idlist' `keep'
+		local idandkeep : list uniq idandkeep
+		local hi `=`=wordcount("`idandkeep'")' + 8'
 		
 		* Format Fix Sheet
 		if "`format'" != "" format_sheet, excel(`excel') sheet(`sheet') highlight(`hi')
@@ -810,7 +841,6 @@ end
 * so change those variables to text first. export excel also writes left-justified
 * daily dates, such as %-td, as plain numbers, so change them too.
 
-capture program drop times_to_text
 program define times_to_text
 
 	foreach v of varlist * {
@@ -835,7 +865,6 @@ end
 ********************************************************************************
 ********************************************************************************
 
-capture program drop write_nofix_sheet
 program define write_nofix_sheet
 	
 	syntax, EXCEL(string asis) SHEET(string asis) SHEETexists(int) ROW(int) ///
@@ -876,7 +905,7 @@ program define write_nofix_sheet
 			export excel using "`excel'.xlsx", sheet("`sheet'") ///
 				sheetmodify cell(A`row') datestring("%tdDD/Mon/CCYY") nolabel
 				
-			* Now do a putexcel to place the varnames
+			* Now place the varnames
 			* Create new local to be all varlist
 			unab newvarlist: _all
 			
@@ -885,10 +914,7 @@ program define write_nofix_sheet
 			if "`newvarlist'"!="`orgvarlist'" {
 				local c 1
 				foreach v in `newvarlist'  {
-					putexcel set "`excel'.xlsx", modify sheet("`sheet'")
-					
-					mata: st_local("xlcolname", invtokens(numtobase26(`c')))
-					putexcel `xlcolname'1 = ("`v'")
+					mata: assertlist_header("`excel'.xlsx", "`sheet'", `c', "`v'")
 					
 					local ++c
 				}
@@ -906,7 +932,6 @@ end
 ********************************************************************************
 ********************************************************************************
 * Format tabs
-capture program drop format_sheet
 program define format_sheet
 
 	syntax , EXCEL(string asis) SHEET(string asis) [ HIGHLIGHT(integer 0) SIMPLIFY ] 
@@ -916,11 +941,11 @@ program define format_sheet
 		* Pull in Excel sheet to format
 		* Grab the Excel data: Row count
 		* use mata to populate table formatting
-		mata: b = xl()
-		mata: b.load_book("`excel'.xlsx")
-		mata: b.set_mode("open")
+		mata: al_b = xl()
+		mata: al_b.load_book("`excel'.xlsx")
+		mata: al_b.set_mode("open")
 		
-		mata: b.set_sheet("`sheet'")
+		mata: al_b.set_sheet("`sheet'")
 			
 		* Determine the column widths
 		noi import excel using "`excel'.xlsx", sheet("`sheet'") ///
@@ -942,25 +967,25 @@ program define format_sheet
 		
 		* Create fontid for bold that will be added when appropriate
 		* Create a bold font
-		mata: bold_font = b.add_fontid()
-		mata: b.fontid_set_font(bold_font, "Calibri", 11, "black")
-		mata: b.fontid_set_font_bold(bold_font, "on" )
-		mata: b.fontid_set_font_italic(bold_font, "off" )  
+		mata: bold_font = al_b.add_fontid()
+		mata: al_b.fontid_set_font(bold_font, "Calibri", 11, "black")
+		mata: al_b.fontid_set_font_bold(bold_font, "on" )
+		mata: al_b.fontid_set_font_italic(bold_font, "off" )  
 		
-		mata assertlist_header = b.add_fmtid()
-		mata: b.fmtid_set_fontid(assertlist_header, bold_font)
-		mata: b.fmtid_set_fill_pattern(assertlist_header, "solid","lightgray")
-		mata: b.fmtid_set_horizontal_align(assertlist_header, "left")
-		mata: b.fmtid_set_text_wrap(assertlist_header, "on")
-		mata: b.set_fmtid(1,(1,`m_v'),assertlist_header)
+		mata assertlist_header = al_b.add_fmtid()
+		mata: al_b.fmtid_set_fontid(assertlist_header, bold_font)
+		mata: al_b.fmtid_set_fill_pattern(assertlist_header, "solid","lightgray")
+		mata: al_b.fmtid_set_horizontal_align(assertlist_header, "left")
+		mata: al_b.fmtid_set_text_wrap(assertlist_header, "on")
+		mata: al_b.set_fmtid(1,(1,`m_v'),assertlist_header)
 		
 		forvalues i = 1/`m_v' {
 			* Set column width
-			mata format_width_`m`i'' = b.add_fmtid()
-			mata: b.fmtid_set_text_wrap(format_width_`m`i'', "on")
-			mata: b.fmtid_set_column_width(format_width_`m`i'',`i',`i', `m`i'')
-			mata: b.fmtid_set_horizontal_align(format_width_`m`i'', "left")
-			mata: b.set_fmtid((2,`r_v'),`i',format_width_`m`i'')
+			mata format_width_`m`i'' = al_b.add_fmtid()
+			mata: al_b.fmtid_set_text_wrap(format_width_`m`i'', "on")
+			mata: al_b.fmtid_set_column_width(format_width_`m`i'',`i',`i', `m`i'')
+			mata: al_b.fmtid_set_horizontal_align(format_width_`m`i'', "left")
+			mata: al_b.set_fmtid((2,`r_v'),`i',format_width_`m`i'')
 
 		}
 		
@@ -974,33 +999,54 @@ program define format_sheet
 			}
 			
 			* Create fmtid for highlighting
-			mata format_highlight = b.add_fmtid()
-			mata: b.fmtid_set_fill_pattern(format_highlight, "solid","yellow")
+			mata format_highlight = al_b.add_fmtid()
+			mata: al_b.fmtid_set_fill_pattern(format_highlight, "solid","yellow")
 
 
 			foreach v in `hi' {
-				mata: b.set_fmtid((2,`r_v'),`v', format_highlight)
+				mata: al_b.set_fmtid((2,`r_v'),`v', format_highlight)
 			
-				mata format_hide_`v' = b.add_fmtid()
-				mata: b.fmtid_set_column_width(format_hide_`v',`=`v'-2',`=`v'-2',0)
+				mata format_hide_`v' = al_b.add_fmtid()
+				mata: al_b.fmtid_set_column_width(format_hide_`v',`=`v'-2',`=`v'-2',0)
 			
-				mata: b.set_fmtid((1,`r_v'),`=`v'-2',format_hide_`v')
+				mata: al_b.set_fmtid((1,`r_v'),`=`v'-2',format_hide_`v')
 			}
 		}
 		
 		* Hide columns the user does not need when SIMPLIFY is specified
 		if "`simplify'" != "" & "`sheet'" == "Assertlist_Summary" {
 			foreach v in 7 9 10 11 {
-				mata format_hide_`v' = b.add_fmtid()
-				mata: b.fmtid_set_column_width(format_hide_`v',`v',`v',0)
+				mata format_hide_`v' = al_b.add_fmtid()
+				mata: al_b.fmtid_set_column_width(format_hide_`v',`v',`v',0)
 			
-				mata: b.set_fmtid((1,`r_v'),`v',format_hide_`v')
+				mata: al_b.set_fmtid((1,`r_v'),`v',format_hide_`v')
 			}
 		}
 
-		mata b.close_book()	
+		mata al_b.close_book()	
 	}
 end		
 
 ********************************************************************************
 ********************************************************************************
+
+********************************************************************************
+********************************************************************************
+******					Write text to one cell of row 1					   *****
+********************************************************************************
+********************************************************************************
+* This is used in place of putexcel, because putexcel set would replace the workbook that
+* the user may have chosen with putexcel set
+version 16
+mata:
+void assertlist_header(string scalar file, string scalar sheet, real scalar col, string scalar text)
+{
+	class xl scalar b
+
+	b = xl()
+	b.load_book(file)
+	b.set_sheet(sheet)
+	b.put_string(1, col, text)
+	b.close_book()
+}
+end

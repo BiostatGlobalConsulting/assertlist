@@ -1,9 +1,10 @@
 {smcl}
-{* *! version 1.0 06Oct2017}{...}
+{* *! version 1.21 22Dec2026}{...}
 {vieweralsosee "[D] assert" "mansection D assert"}{...}
 {viewerjumpto "Syntax" "assertlist_cleanup##syntax"}{...}
 {viewerjumpto "Description" "assertlist_cleanup##description"}{...}
-{viewerjumpto "Remarks" "assertlist_cleanup##remarks"}{...}
+{viewerjumpto "Examples" "assertlist_cleanup##examples"}{...}
+{viewerjumpto "Names used by the program" "assertlist_cleanup##names"}{...}
 {title:Title}
 
 {phang}
@@ -25,7 +26,7 @@
 {title:Description}
 
 {pstd} {cmd:assertlist_cleanup} is a companion for the {help assertlist} command. {cmd:assertlist} lists observations that contradict an 
-	assert command and provide details around WHICH rows failed the assertion, and HOW. {p_end}
+	assert command and provides details around WHICH rows failed the assertion, and HOW. {p_end}
 
 {pstd} {cmd: assertlist_cleanup} takes the {cmd:assertlist} excel output and makes the column names 
 	user friendly. It can also sort the result tabs based on the {help assertlist##idlist:IDLIST} provided during 
@@ -34,6 +35,8 @@
 	If the output file does not exist, the program will exit immediately. 
 	{p_end}
 	   
+{pstd} Other sheets in the workbook, which {cmd:assertlist} did not make, are not changed. {p_end}
+
 {pstd} The dataset in memory is not changed. {p_end}
 
 {pstd} {cmd:assertlist_cleanup} requires Stata 16 or later. {p_end}
@@ -67,10 +70,12 @@
 original {cmd:assertlist} command. Rows with the same values are sorted by row number in the dataset and then by assertion. If {cmd:IDLIST} was not specified, the tab is sorted by row
 number. {p_end}
 
+{pmore} With {cmd:IDSORT}, the values of {cmd:LIST} and {cmd:CHECKLIST} variables are written as text, even if they are numbers. {p_end}
+
 {marker format}
 {pstd} {bf:FORMAT} - {cmd:assertlist_cleanup} defaults to unformatted columns. 
 When {cmd:format} is specified the file will be formatted with text, color and width options making the spreadsheet easy for the user to read. 
-This enables the user to run Stata faster and avoid potential Excel formatting errors due to large spreadsheets. {p_end}
+Leave {cmd:format} out if the file is large: the program runs faster and avoids Excel formatting errors. {p_end}
 
 {pmore2}
 {bf:NOTE: If a tab was already formatted during the {help assertlist} run this formatting will not be undone. }
@@ -84,14 +89,15 @@ IDLIST, LIST and CHECKLIST options. {p_end}
 The columns are hidden, not deleted. To see them, unhide the columns in Excel. {p_end}
 
 {title: Column Name Change Details}
-{pstd} The list below enumerates the column name changes that are completed by {cmd:ASSERTLIST_CLEANUP}. All other column names remain the same. {p_end}
+{pstd} The list below enumerates the column name changes that are completed by {cmd:ASSERTLIST_CLEANUP}. All other column names remain the same. 
+In files cleaned before version 1.21, {it:Assertion Syntax} is named {it:Assertion Syntax That Failed}. The programs can use those files too. {p_end}
 
 {dlgtab:Assertlist_Summary Tab}
 
 {pmore}	{bf:{cmd:ASSERTLIST} Original Column Name}     --->     {it:{cmd:ASSERTLIST_CLEANUP} New Column Name} {p_end}
 
 {pmore2} 1. {bf:_al_check_sequence}:	--->	{it: Assertion Sequence Number} {p_end}
-{pmore2} 2. {bf:_al_assertion_syntax}:	--->	{it: Assertion Syntax That Failed} {p_end}
+{pmore2} 2. {bf:_al_assertion_syntax}:	--->	{it: Assertion Syntax} {p_end}
 {pmore2} 3. {bf:_al_tag}:	--->	{it:User Specified Additional Information} {p_end}
 {pmore2} 4. {bf:_al_total}:	--->	{it: Total Number of Observations Included in Assertion} {p_end}
 {pmore2} 5. {bf:_al_number_passed}:	--->	{it: Number That Passed Assertion} {p_end}
@@ -109,7 +115,7 @@ The columns are hidden, not deleted. To see them, unhide the columns in Excel. {
 {pmore}	{bf:{cmd:ASSERTLIST} Original Column Name}     --->     {it:{cmd:ASSERTLIST_CLEANUP} New Column Name} {p_end}
 
 {pmore2} 1. {bf:_al_check_sequence}:	--->	{it: Assertion Sequence Number} {p_end}
-{pmore2} 2. {bf:_al_assertion_syntax}:	--->	{it: Assertion Syntax That Failed} {p_end}
+{pmore2} 2. {bf:_al_assertion_syntax}:	--->	{it: Assertion Syntax} {p_end}
 {pmore2} 3. {bf:_al_tag}:	--->	{it:User Specified Additional Information} {p_end}
 {pmore2} 4. {bf:_al_obs_number}:	--->	{it:Observation Number in Dataset} {p_end} 
 
@@ -121,7 +127,7 @@ The columns are hidden, not deleted. To see them, unhide the columns in Excel. {
 
 {pmore2} 1. {bf:_al_check_sequence}:	--->	{it: Assertion Sequence Number} {p_end}
 {pmore2} 2. {bf:_al_num_var_checked}:	--->	{it:Number of Variables Checked in Assertion} {p_end}
-{pmore2} 3. {bf:_al_assertion_syntax}:	--->	{it: Assertion Syntax That Failed} {p_end}
+{pmore2} 3. {bf:_al_assertion_syntax}:	--->	{it: Assertion Syntax} {p_end}
 {pmore2} 4. {bf:_al_tag}:		--->	{it:User Specified Additional Information} {p_end}
 {pmore2} 5. {bf:_al_obs_number}:	--->	{it:Observation Number in Dataset} {p_end}
 {pmore2} 6. {bf:for each variable in {help assertlist##checklist:CHECKlist}:} {p_end}
@@ -150,6 +156,31 @@ The columns are hidden, not deleted. To see them, unhide the columns in Excel. {
 
 {hline}
 
+{marker examples}{...}
+{title:Examples}
+
+{pstd} Make a workbook with Stata's auto dataset {p_end}
+{phang2}{cmd:. sysuse auto, clear}{p_end}
+{phang2}{cmd:. assertlist price < 15900, excel(auto_cleanup) sheet(high values) idlist(make) list(price) tag(Price seems very high)}{p_end}
+{phang2}{cmd:. assertlist mpg < 40, excel(auto_cleanup) sheet(high values) idlist(make) list(mpg) tag(MPG seems very high)}{p_end}
+
+{pstd} Make a copy with friendlier column names. The original file does not change, so you can still add results to it. {p_end}
+{phang2}{cmd:. assertlist_cleanup, excel(auto_cleanup) name(auto_cleanup_clean)}{p_end}
+
+{pstd} Make another copy that is also formatted, sorted by {it:make} and has a simpler summary sheet {p_end}
+{phang2}{cmd:. assertlist_cleanup, excel(auto_cleanup) name(auto_cleanup_sorted) format idsort simplify}{p_end}
+
+{marker names}{...}
+{title:Names used by the program}
+
+{pstd} If you specify {help assertlist_cleanup##format:FORMAT}, {cmd:assertlist_cleanup} leaves these Mata objects behind when it ends: 
+{cmd:al_b}, {cmd:bold_font}, {cmd:assertlist_header}, {cmd:format_width_#}, {cmd:format_hide_#} and {cmd:format_highlight}. 
+The object {cmd:al_b} holds the open Excel workbook and the others hold numbers for its fonts and formats. 
+If you have Mata objects with these names, they are replaced. The # is a number, and there may be several. {cmd:mata clear} removes them, along with your own Mata objects. The 
+program does not use any global macros. {p_end}
+
+{hline}
+
 {title:Authors}
 {p}
 
@@ -161,7 +192,7 @@ Biostat Global Consulting has also created three additional programs that go alo
 {pstd} {help assertlist} : Initial program that must be run prior to running {cmd:assertlist_cleanup}. {p_end}
 {pmore} {cmd:Assertlist}  List observations that contradict an assert command. {p_end}
 {pstd} {help assertlist_export_ids} - Provides a high level overview of results by creating a new excel tab within the assertion spreadsheet. 
-				  This tab has a single row for each ID that fail 1 or more assertions with columns showing which assertions they failed. {p_end}
+				  This tab has a single row for each dataset row that failed 1 or more assertions with columns showing which assertions they failed. {p_end}
 {pmore3}{bf: NOTE:To be run after {cmd:assertlist}/{cmd:assertlist_cleanup}}. {p_end}
 {pstd} {help assertlist_replace} - Pulls all populated corrected variable values from fix worksheets within an assertlist spreadsheet and puts them in a .do file as replace statements.
 {p_end}

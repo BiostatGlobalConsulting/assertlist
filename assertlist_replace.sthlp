@@ -1,9 +1,10 @@
 {smcl}
-{* *! version 1.0 06Oct2017}{...}
+{* *! version 1.09 22Dec2026}{...}
 {vieweralsosee "[D] assert" "mansection D assert"}{...}
 {viewerjumpto "Syntax" "assertlist_replace##syntax"}{...}
 {viewerjumpto "Description" "assertlist_replace##description"}{...}
-{viewerjumpto "Remarks" "assertlist_replace##remarks"}{...}
+{viewerjumpto "Examples" "assertlist_replace##examples"}{...}
+{viewerjumpto "Names used by the program" "assertlist_replace##names"}{...}
 {title:Title}
 
 {phang}
@@ -44,18 +45,32 @@ column titles and formatting.{p_end}
 	If the output file does not exist, the program will exit immediately. 
 	{p_end}
 
-{pstd} It is important to note that {cmd:assertlist_replace} ignores all empty columns. To change a value to {it:missing} 
-	populate the appropriate cell in the excel file with {bf:"!MISSING!"}. This should be used for both string and numeric variables. 
+{pstd} It is important to note that {cmd:assertlist_replace} ignores empty cells. To change a value to {it:missing} 
+	populate the appropriate cell in the excel file with {bf:"!MISSING!"}, in upper or lower case. This should be used for both string and numeric variables. 
 	{cmd:assertlist_replace} will maintain the original variable value type. {p_end}
 
 {pstd} Each replace statement finds its row with the {help assertlist##idlist:IDLIST} variables. If {cmd:assertlist} was run without {cmd:IDLIST}, 
 the statement uses the row number, as in {cmd:if _n == 5}. In that case {cmd:DATASET1} must have the same rows in the same order 
 as the dataset that was in memory when {cmd:assertlist} ran. The .do file repeats this warning. {p_end}
 
+{pstd} {bf:Dates and times:} Type them the usual way in Excel. {cmd:assertlist_replace} writes the number that Stata uses for the variable, 
+in days for %td or in milliseconds for %tc. If you type only a date for a %tc variable, the time is midnight. If the cell holds text, 
+type the month in letters, such as {cmd:06/Jan/2025} or {cmd:06/Jan/2025 15:30:00}. For months, quarters and other dates that do not count days, 
+type the number that Stata uses. {p_end}
+
+{pstd} Specify {cmd:DATASET1} when you correct dates. The program looks there for the format of the variable. Without {cmd:DATASET1}, it uses the way 
+{cmd:assertlist} wrote the original value, which does not help if the original value was missing. {p_end}
+
+{pstd} If a corrected value cannot be used, such as a date with a time for a %td variable or text for a numeric variable, 
+the replace statement is commented out with the reason, 
+and a message is shown. {p_end}
+
 {pstd} You can add a row to a {it:fix} sheet by hand. Fill in the {cmd:IDLIST} variables, the name of the variable and the correct value. 
 If you leave the value type blank, {cmd:assertlist_replace} looks it up in {cmd:DATASET1}. If you do not specify {cmd:DATASET1}, 
 or the program cannot find the file or the variable, fill in the value type yourself for a string variable, such as {cmd:str10}. 
 Otherwise the replace statement will not have quotation marks. {p_end}
+
+{pstd} If a row has a corrected value but all of its {cmd:IDLIST} variables are blank, or the name of the variable is blank, the replace statement is commented out. {p_end}
 
 {pstd} The dataset in memory is not changed. {p_end}
 	   
@@ -66,7 +81,7 @@ Otherwise the replace statement will not have quotation marks. {p_end}
 {title:Required Input} 
 
 {marker excel}
-{pstd} {bf: EXCEL} - Name of the {cmd:Excel} workbook that holds the {cmd:assertlist}/{cmd:asserlist_cleanup} output with replace values. {p_end}
+{pstd} {bf: EXCEL} - Name of the {cmd:Excel} workbook that holds the {cmd:assertlist}/{cmd:assertlist_cleanup} output with replace values. {p_end}
 {pmore} {it:*See {help assertlist_replace##note:NOTE}  for additional information regarding {cmd:EXCEL}.}
 
 {title:Optional Input} 
@@ -83,7 +98,7 @@ Otherwise the replace statement will not have quotation marks. {p_end}
 {pstd} {bf:COMMENTS} - Additional notes user would like added to the top of the .do file.{p_end}
 {marker dataset1}
 {pstd} {bf:DATASET1} - Name of the original dataset used with {cmd:assertlist} command. This is auto-populated into a {cmd:use} command in the .do file above the replace statements.
-It is also used to look up the value type for rows you add by hand.{p_end}
+It is also used to look up the format of dates, and the value type for rows you add by hand.{p_end}
 {pmore} {it:*See {help assertlist_replace##note:NOTE} for additional information regarding {cmd:DATASET1}.} {p_end} 
 {marker dataset2}
 {pstd} {bf:DATASET2} - Name for the new dataset that will contain the changes from the replace commands. If not populated, default value is {bf:dataset_with_replaced_values}. {p_end}
@@ -91,8 +106,42 @@ It is also used to look up the value type for rows you add by hand.{p_end}
 
 {marker note}	   
 {pstd} {bf:NOTE: The input for {it:EXCEL}, {it:DOFILE}, {it:DATASET1} and {it:DATASET2} can include just the file name (goes to current folder) or a folder} 
-        {bf: path and file name. Do {it:NOT} include double quotes around the path and filename for output excel file. Do not include file extensions .dta or .do in these options. }{p_end}
+        {bf: path and file name. Do {it:NOT} include double quotes around the path and filename for output excel file. You do not need to include the extensions .xlsx, .dta or .do. }{p_end}
 
+{hline}
+
+{marker examples}{...}
+{title:Examples}
+
+{pstd} Save a copy of Stata's auto dataset with two typing errors, and send the unexpected values to a workbook {p_end}
+{phang2}{cmd:. sysuse auto, clear}{p_end}
+{phang2}{cmd:. replace mpg = 220 if make == "AMC Concord"}{p_end}
+{phang2}{cmd:. replace price = 47490 if make == "AMC Pacer"}{p_end}
+{phang2}{cmd:. save auto_errors, replace}{p_end}
+{phang2}{cmd:. assertlist inrange(mpg, 10, 45), excel(auto_fix) sheet(checks) fix format idlist(make) checklist(mpg)}{p_end}
+{phang2}{cmd:. assertlist price < 16000, excel(auto_fix) sheet(checks) fix format idlist(make) checklist(price)}{p_end}
+
+{pstd} Open auto_fix.xlsx and type the correct values in the yellow cells of the sheet {it:checks_fix}: 22 for the AMC Concord and 4749 for the AMC Pacer. These commands do the 
+same thing. {p_end}
+{phang2}{cmd:. putexcel set auto_fix.xlsx, modify sheet(checks_fix)}{p_end}
+{phang2}{cmd:. putexcel J2 = 22}{p_end}
+{phang2}{cmd:. putexcel J3 = 4749}{p_end}
+{phang2}{cmd:. putexcel close}{p_end}
+
+{pstd} Turn the corrections into a .do file. Read it, and then run it. {p_end}
+{phang2}{cmd:. assertlist_replace, excel(auto_fix) dofile(auto_corrections) dataset1(auto_errors) dataset2(auto_corrected)}{p_end}
+{phang2}{cmd:. type auto_corrections.do}{p_end}
+{phang2}{cmd:. do auto_corrections.do}{p_end}
+
+{pstd} Add notes to the top of the .do file {p_end}
+{phang2}{cmd:. assertlist_replace, excel(auto_fix) dofile(auto_corrections_notes) dataset1(auto_errors) dataset2(auto_corrected)}
+{cmd:reviewer(A. Reviewer) date(2026-12-22) comments(Compared with the original dataset)}{p_end}
+
+{marker names}{...}
+{title:Names used by the program}
+
+{pstd} {cmd:assertlist_replace} does not leave any global macros or Mata objects behind. While it runs, it uses the file handle {cmd:replacement} and the postfile {cmd:al_post_handle}. 
+If you have a file or postfile open with one of those names, the program closes it. {p_end}
 
 {hline}
 
@@ -109,7 +158,7 @@ Biostat Global Consulting created three additional programs that go along with {
 {pstd} {help assertlist_cleanup} : Optional program that can be run prior to running {cmd:assertlist_replace}. {p_end}
 {pmore}{cmd:Assertlist_cleanup} Cleans up excel file generated by assertlist. {p_end}
 {pstd} {help assertlist_export_ids} - Provides a high level overview of results by creating a new excel tab within the assertion spreadsheet. 
-				  This tab has a single row for each ID that fail 1 or more assertions with columns showing which assertions they failed. {p_end}
+				  This tab has a single row for each dataset row that failed 1 or more assertions with columns showing which assertions they failed. {p_end}
 {pmore3}{bf: NOTE:To be run after {cmd:assertlist}/{cmd:assertlist_cleanup}}. {p_end}
 
 

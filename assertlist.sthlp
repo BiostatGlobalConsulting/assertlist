@@ -1,9 +1,10 @@
 {smcl}
-{* *! version 1.0 06Oct2017}{...}
+{* *! version 2.26 22Dec2026}{...}
 {vieweralsosee "[D] assert" "mansection D assert"}{...}
 {viewerjumpto "Syntax" "assertlist##syntax"}{...}
 {viewerjumpto "Description" "assertlist##description"}{...}
-{viewerjumpto "Remarks" "assertlist##remarks"}{...}
+{viewerjumpto "Examples" "assertlist##examples"}{...}
+{viewerjumpto "Names used by the program" "assertlist##names"}{...}
 {title:Title}
 
 {phang}
@@ -58,6 +59,18 @@
 	   columns in the spreadsheet to facilitate fixing unexpected values.
 	   {p_end}
 	   
+{pstd} {bf:A failed assertion does not stop your .do file.} {cmd:assert} ends with an error if any row contradicts the assertion. 
+{cmd:assertlist} lists the rows, ends with return code 0, and your .do file continues. It stops with an error only if it cannot 
+check the assertion or write the output. {p_end}
+
+{pstd} See {help assertlist##examples:Examples} below. {p_end}
+
+{pstd} {bf:Check the ID variables first.} If the variables that identify the rows may contain errors, check and correct them 
+before you run other assertions: run the assertions about the ID variables, make those corrections, and then run the other assertions 
+on the corrected dataset. {help assertlist_replace} finds each row by the ID values that were in the dataset when {cmd:assertlist} ran. 
+If one .do file corrects an ID variable and then another variable in the same row, the second correction does not find its row, 
+and Stata does not show an error. {p_end}
+
 {pstd} {cmd:assertlist} requires Stata 16 or later. {p_end}
 
 {hline}
@@ -106,8 +119,8 @@ even if the variables themselves are not missing. For example, {it:weight / heig
 	   	   
 {dlgtab:Customize Output} 
 {marker list}
-{pstd} {bf:LIST} - varlist whose contents are displayed in the output window 
-       for rows where {bf:exp} is false{p_end}
+{pstd} {bf:LIST} - varlist whose contents are displayed in the output window, or written to 
+       {help assertlist##excel:EXCEL} if you specify it, for rows where {bf:exp} is false {p_end}
 
 {pmore} If the {bf:LIST} option is specified with the {help assertlist##fix:FIX} option,
 		these variables are listed in addition to the variables in the 
@@ -117,7 +130,7 @@ even if the variables themselves are not missing. For example, {it:weight / heig
 
 {pmore} {bf:KEEP}(varlist) is accepted as another name for {bf:LIST}. {p_end}
 
-{pmore} {bf:NOTE: If {help assertlist##list:LIST}, {help assertlist##list:IDLIST} and }
+{pmore} {bf:NOTE: If {help assertlist##list:LIST}, {help assertlist##idlist:IDLIST} and }
         {bf:{help assertlist##fix:FIX} are not }
         {bf:specified, assertlist simply displays the row numbers of all lines }
 		{bf:that contradict the assertion.} {p_end}
@@ -132,6 +145,8 @@ even if the variables themselves are not missing. For example, {it:weight / heig
         path and file name. Do {it:NOT} include double quotes around the path 
 		and filename for output excel file. {p_end}
 
+{pmore} The program always writes an .xlsx file. If you specify a name that ends in .xls, the file is named .xlsx instead. {p_end}
+
 {pmore} If the output file does not exist, a new file is created. If it does 
         exist, {cmd:assertlist} will attempt to add new output to the file.
 		It is common to send output from numerous different assertions to
@@ -143,6 +158,8 @@ even if the variables themselves are not missing. For example, {it:weight / heig
 
 {pmore} Dates are written as text, such as 06/Jan/2025. Times (%tc) are written as 15/Mar/2026 15:30:00. Months, quarters and 
         other dates that do not count days are written in the variable's own format. {p_end}
+
+{pmore} If a variable has value labels, the numbers are written to Excel, not the labels. Output on the screen shows the labels. {p_end}
 
 {pmore} When you specify {bf: EXCEL}, the command will always make an entry in the 
         worksheet named `{help assertlist##assertlist_summary:Assertlist_Summary}' (This is a summary sheet with a 
@@ -180,12 +197,19 @@ even if the variables themselves are not missing. For example, {it:weight / heig
 
 {pmore} {bf:SHEET} is only an option when {help assertlist##excel:EXCEL} is specified.
 		It must be a valid Excel sheet name and it CANNOT be 
-		Assertlist_Summary, in upper or lower case. If {help assertlist##excel:EXCEL} option is specified and {bf:SHEET} is not provided, 
+		Assertlist_Summary, in upper or lower case. It cannot contain an apostrophe, a quotation mark or any of these characters: 
+		{bf:: \ / ? * [ ]}. If {help assertlist##excel:EXCEL} option is specified and {bf:SHEET} is not provided, 
 		the sheet will be the sequence number, such as {bf:3}, or {bf:3_fix} when the {help assertlist##fix:FIX} option is specified.
 		{p_end}
 
 {pmore} If the {bf:sheet} already exists, the new output is appended to the existing sheet. Excel ignores upper and lower case in sheet names, so {it:Check} and {it:check} are the same
 sheet.{p_end}
+
+{pmore} Do {it:NOT} put double quotes around the name of the sheet. {p_end}
+
+{pmore} Excel allows 31 characters. A longer name is cut to 31 characters, or to 27 plus {it:_fix} if you specify {help assertlist##fix:FIX}. 
+Two long names that begin with the same characters can therefore become the same sheet. With {help assertlist##fix:FIX}, two underscores 
+in a row are changed to one. {p_end}
 
 {pmore} {bf:Note: Do not include the string {it:"_fix"} at the end of any SHEET names as the program uses this to run certain steps.} {p_end}
 
@@ -280,10 +304,10 @@ Dates are allowed in {bf:LIST} and {bf:CHECKlist}. {p_end}
 {marker format}
 {pstd} {bf:FORMAT} - {cmd:assertlist} defaults to unformatted columns. 
 When {cmd:format} is specified the file will be formatted with text, color and width options making the spreadsheet easy for the user to read.  
-This enables the user to run Stata faster and avoid potential Excel formatting errors due to large spreadsheets. {p_end}
+Leave {cmd:format} out if the file is large: the program runs faster and avoids Excel formatting errors. {p_end}
 
 {pmore2} {bf:NOTE: If a SHEET is formatted during a prior {help assertlist} run this formatting will not be undone.}
-{bf:The same is true if a later run sends output to the same SHEET and specifies {it:format}, assertlist will {it:ADD} formatting to that sheet.} {p_end}
+{bf:If a later run sends output to an unformatted SHEET and specifies {it:format}, assertlist will {it:ADD} formatting to that sheet.} {p_end}
 
 {marker simplify}
 {pstd} {bf:SIMPLIFY} - Hides four columns of the {bf:Assertlist_Summary} sheet, so it is easier to read: 
@@ -294,12 +318,13 @@ The columns are hidden, not deleted. To see them, unhide the columns in Excel. {
 
 {hline}
 
-{pstd} Note that {cmd:assertlist} may fail due to: {p_end}
+{pstd} {cmd:assertlist} stops with an error in these cases: {p_end}
 {pmore2} 1. Variables provided in the {help assertlist##list:LIST}, 
             {help assertlist##idlist:IDlist} or 
 			{help assertlist##checklist:CHECKlist} options do not exist 
 			in current dataset or the varnames are variables generated by 
-			the {cmd:assertlist} program. The dataset cannot contain a variable named _al_obs_number.{p_end}
+			the {cmd:assertlist} program. The dataset cannot contain a variable named _al_obs_number, 
+			_al_check_sequence, _al_assertion_syntax, _al_tag or _al_asrt.{p_end}
 {pmore2} 2. {help assertlist##exp:exp} is nonsensical and cannot be 
             evaluated or does not resolve to only TRUE, FALSE or missing. {p_end}
 {pmore2} 3. {help assertlist##fix:FIX} option specified but 
@@ -307,7 +332,53 @@ The columns are hidden, not deleted. To see them, unhide the columns in Excel. {
 			{help assertlist##checklist:CHECKlist} are not provided. {p_end}
 {pmore2} 4. {help assertlist##excel:EXCEL} is a file that has been through {help assertlist_cleanup}. {p_end}
 {pmore2} 5. User specifies a {help assertlist##sheet:SHEET} named 
-            "Assertlist_Summary". {p_end}
+            "Assertlist_Summary", or a name that has a character that is not allowed. {p_end}
+{pmore2} 6. {help assertlist##sheet:SHEET} ends in _fix and {help assertlist##fix:FIX} is not specified. {p_end}
+{pmore2} 7. {help assertlist##idlist:IDlist} includes a variable with a date or time format. {p_end}
+{pmore2} 8. {help assertlist##sheet:SHEET} already exists and has a different {help assertlist##idlist:IDlist}, or, 
+            with {help assertlist##fix:FIX}, a different {help assertlist##list:LIST}. {p_end}
+
+{marker examples}{...}
+{title:Examples}
+
+{pstd} These examples use Stata's auto dataset. The Excel files go to the current folder. For a longer demonstration, see the file {cmd:assertlist demo.do}, which comes with the 
+programs. {p_end}
+
+{pstd} {bf:1. List rows on the screen} {p_end}
+{phang2}{cmd:. sysuse auto, clear}{p_end}
+{phang2}{cmd:. assertlist price < 15900}{p_end}
+{phang2}{cmd:. assertlist price < 15900, idlist(make) list(price)}{p_end}
+{phang2}{cmd:. assertlist headroom <= 3 if length <= 180, idlist(make) list(headroom length)}{p_end}
+
+{pstd} {bf:2. Say what to do with missing values.} The variable {it:rep78} is missing for five cars. The first command lists them and the second leaves them out. {p_end}
+{phang2}{cmd:. assertlist rep78 > 2 & !missing(rep78), idlist(make) list(rep78)}{p_end}
+{phang2}{cmd:. assertlist rep78 > 2 if !missing(rep78), idlist(make) list(rep78)}{p_end}
+
+{pstd} {bf:3. Send the results of several assertions to one Excel sheet} {p_end}
+{phang2}{cmd:. assertlist price < 15900, excel(auto_checks) sheet(high values) idlist(make) list(price) tag(Price seems very high)}{p_end}
+{phang2}{cmd:. assertlist mpg < 40, excel(auto_checks) sheet(high values) idlist(make) list(mpg) tag(MPG seems very high)}{p_end}
+
+{pstd} {bf:4. Make a sheet for corrections.} Either variable might be wrong, so both are in {cmd:checklist}. The sheet will be named {it:sizes_fix}. {p_end}
+{phang2}{cmd:. assertlist headroom <= 3 if length <= 180, excel(auto_checks) sheet(sizes) fix format idlist(make) checklist(headroom length)}{p_end}
+
+{pstd} {bf:5. Make a copy of the workbook that is easier to read} {p_end}
+{phang2}{cmd:. assertlist_cleanup, excel(auto_checks) name(auto_checks_clean) format idsort}{p_end}
+
+{pstd} After someone types the correct values in the yellow cells, {help assertlist_replace##examples:assertlist_replace} turns them into a .do file. {p_end}
+
+{marker names}{...}
+{title:Names used by the program}
+
+{pstd} {cmd:assertlist} uses the names below and leaves them behind when it ends. If you use the same names for something else, {cmd:assertlist} replaces your values. {p_end}
+
+{pmore} {bf:Global macro:} {cmd:AL_SEQ} holds the sequence number of the most recent assertion. {p_end}
+
+{pmore} {bf:Mata objects,} only if you specify {help assertlist##format:FORMAT}: {cmd:al_b}, {cmd:bold_font}, {cmd:assertlist_header}, {cmd:format_width_#}, {cmd:format_hide_#} 
+and {cmd:format_highlight}. 
+The object {cmd:al_b} holds the open Excel workbook and the others hold numbers for its fonts and formats. 
+The # is a number, and there may be several. {cmd:mata clear} removes them, along with your own Mata objects. {p_end}
+
+{pmore} {bf:Variables:} the names of the variables that {cmd:assertlist} creates begin with {cmd:_al_}. They are not added to your dataset. {p_end}
 
 {title:Authors}
 {p}
@@ -316,10 +387,10 @@ Mary Kay Trimner & Dale Rhoda, Biostat Global Consulting
 
 Email {browse "mailto:Dale.Rhoda@biostatglobal.com":Dale.Rhoda@biostatglobal.com}
 
-Biostat Global Consulting created three additional companion programs to be ran after {cmd:assertlist}: 
+Biostat Global Consulting created three additional companion programs to be run after {cmd:assertlist}: 
 {pstd} {help assertlist_cleanup} - Cleans up excel file generated by assertlist. {p_end}
 {pstd} {help assertlist_export_ids} - Provides a high level overview of results by creating a new excel tab within the assertion spreadsheet. 
-				  This tab has a single row for each ID that fail 1 or more assertions with columns showing which assertions they failed. {p_end}
+				  This tab has a single row for each dataset row that failed 1 or more assertions with columns showing which assertions they failed. {p_end}
 {pmore3}{bf: NOTE:To be run after {cmd:assertlist}/{cmd:assertlist_cleanup}}. {p_end}
 {pstd} {help assertlist_replace} - Pulls all populated corrected variable values from fix worksheets within an assertlist spreadsheet and puts them in a .do file as replace statements.
 {p_end}

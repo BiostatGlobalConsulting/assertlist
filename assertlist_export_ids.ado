@@ -1,4 +1,4 @@
-*! assertlist_export_ids version 1.08 - Biostat Global Consulting - 2026-12-22
+*! assertlist_export_ids version 1.09 - Biostat Global Consulting - 2026-12-22
 
 * This program can be used after assertlist or assertlist_cleanup to grab the list of IDs
 * that failed all assertions in a spreadsheet and export to single tab.
@@ -10,15 +10,15 @@
 * Date 			number 	Name			What Changed
 * 2020-08-13	1.00	MK Trimner		Original program
 * 2020-09-01	1.01	MK Trimner		Corrected placement of sheetcount & datacount locals
-* 2020-09-07	1.02	MK Trimner		Updated to accomodate idlist added to non-fix excel tabs
+* 2020-09-07	1.02	MK Trimner		Updated to accommodate idlist added to non-fix excel tabs
 * 2021-03-31	1.03	MK Trimner		Added format option to allow for a faster Stata run 
 *										and to avoid excel formatting errors for large spreadsheets
 * 2022-03-29	1.04	MK Trimner		Added _al_obs_number to all assertions so changed this code to sort by _al_obs_number instead of idlist
 *										idlist is used as a secondary sorting method
 *										The tab now has one row per _al_obs_number instead of one row per set of IDs
-* 2023-01-29	1.05	MK TRimner		Changed noFORMAT to FORMAT. it is more logical. The default now is to not format. 
+* 2023-01-29	1.05	MK Trimner		Changed noFORMAT to FORMAT. it is more logical. The default now is to not format. 
 *										Added fmtids if using stata version >=15
-* 2024-03-20	1.06	MK trimner		Added code to only keep the _al_* variables
+* 2024-03-20	1.06	MK Trimner		Added code to only keep the _al_* variables
 * 2026-01-21	1.07	MK Trimner		Added code to drop if missing _al_obs_number
 *										Corrected code to provide the correct idlist
 *										Cleaned up formatting to reduce the number of formatting ids
@@ -37,11 +37,16 @@
 *										FORMAT works if only one row failed
 *										Variable names such as n no longer cause errors
 *										Data in memory is preserved
+* 2026-12-22	1.09	Claude for D Rhoda	Removed the lines that began with capture program drop
+*										Sheets that assertlist did not make are skipped
+*										Column names are written without putexcel, so the user's own putexcel set is kept
+*										Renamed the Mata object b to al_b, so a user's Mata object is not overwritten
+*										Corrected typos
+*										Reads the new column name Assertion Syntax as well as Assertion Syntax That Failed
 *******************************************************************************
 *
 * Contact Dale Rhoda (Dale.Rhoda@biostatglobal.com) with comments & suggestions.
 *
-capture program drop assertlist_export_ids
 program define assertlist_export_ids
 
 	version 16
@@ -66,7 +71,7 @@ program define assertlist_export_ids
 		capture confirm file "`excel'.xlsx"
 		if _rc!=0 {
 			* If file not found, display error and exit program
-			noi di as error "Spreadsheet provided in macro EXCEL does not exist." ///
+			noi di as error "Spreadsheet provided in option EXCEL does not exist." ///
 					" Current value provided was: `excel'"
 					
 			noi di as error "Exiting program..."
@@ -81,6 +86,7 @@ program define assertlist_export_ids
 			
 			local sheetcount 0
 			local datacount 0
+			local clean 0
 			local idvars
 			local textids
 
@@ -95,30 +101,43 @@ program define assertlist_export_ids
 				* Skip the summary and the tab made by an earlier run of this program
 				if !inlist("`sheet'", "Assertlist_Summary", "List of IDs failed assertions") {
 					
-					local ++sheetcount
-					
 					* Import file
 					noi di as text "Importing excel sheet: `sheet'..."
 					
 					* Note which columns hold text, so IDs such as 0003 stay text
-					import excel "`excel'.xlsx", sheet("`sheet'") firstrow clear
+					capture import excel "`excel'.xlsx", sheet("`sheet'") firstrow clear
+					if _rc != 0 | c(k) == 0 {
+						noi di as text "Sheet `sheet' was not made by assertlist, so it is skipped."
+						continue
+					}
 					ds, has(type string)
 					local textcols `r(varlist)'
 					import excel "`excel'.xlsx", sheet("`sheet'") firstrow clear allstring
 					
 					* Only keep the variables needed 
-					local clean 0
+					local cleansheet 0
 					capture confirm var _al_check_sequence
 					if _rc != 0 {
-					    local clean 1
+					    local cleansheet 1
 						capture rename AssertionSequenceNumber		 	_al_check_sequence
 						capture rename UserSpecifiedAdditionalInform 	_al_tag
 						capture rename ObservationNumberinDataset		_al_obs_number
+						capture rename AssertionSyntax					_al_assertion_syntax
+						* Files cleaned before assertlist_cleanup version 1.21 have this name
 						capture rename AssertionSyntaxThatFailed		_al_assertion_syntax
 						
 						capture drop NumberofVariablesCheckedinA
 						
 					}
+					* Skip the sheet if it was not made by assertlist
+					capture confirm variable _al_check_sequence _al_obs_number, exact
+					if _rc != 0 {
+						noi di as text "Sheet `sheet' was not made by assertlist, so it is skipped."
+						continue
+					}
+					local clean `cleansheet'
+					local ++sheetcount
+					
 					capture drop _al_num_var_checked
 						
 					* Create local with keep variables 
@@ -175,6 +194,8 @@ program define assertlist_export_ids
 			}
 			
 			noi di as text "Create one dataset..."
+			* The last sheet may have been skipped, so bring back the combined data
+			use `assertion_ids_for_review', clear
 			* replace tag value
 			replace _al_tag = _al_check_sequence + " : " + _al_tag if !missing(_al_tag)
 			replace _al_tag = _al_check_sequence + " : " + _al_assertion_syntax if missing(_al_tag)
@@ -220,7 +241,7 @@ program define assertlist_export_ids
 			
 			* create count of the number of assertions failed
 			gen _al_number_assertions_failed = 0
-			label var _al_number_assertions_failed "Total Number of assertions that child failed"
+			label var _al_number_assertions_failed "Total number of assertions that the row failed"
 			foreach v of varlist _al_assertion_details* {
 				replace _al_number_assertions_failed = _al_number_assertions_failed + 1 if !missing(`v')
 			}
@@ -233,7 +254,7 @@ program define assertlist_export_ids
 			export excel using "`excel'.xlsx", firstrow (var) sheet("List of IDs failed assertions", replace) nolabel
 		
 			*******************************************************************************
-			* If the Spreadsheet thas run through assertlist_cleanup 
+			* If the Spreadsheet has run through assertlist_cleanup 
 			* tidy up the variable names
 			if `clean' == 1 assertlist_export_ids_clean_up, excel(`excel') sheet(List of IDs failed assertions) `format'
 			*******************************************************************************
@@ -263,34 +284,34 @@ program define assertlist_export_ids
 				}
 				
 				* Now format the excel
-				mata: b = xl()
-				mata: b.load_book("`excel'.xlsx")
-				mata: b.set_mode("open")
-				mata: b.set_sheet("List of IDs failed assertions")
+				mata: al_b = xl()
+				mata: al_b.load_book("`excel'.xlsx")
+				mata: al_b.set_mode("open")
+				mata: al_b.set_sheet("List of IDs failed assertions")
 				
 				
 				* Create a bold font
-				mata: bold_font = b.add_fontid()
-				mata: b.fontid_set_font(bold_font, "Calibri", 11, "black")
-				mata: b.fontid_set_font_bold(bold_font, "on" )
-				mata: b.fontid_set_font_italic(bold_font, "off" )  
+				mata: bold_font = al_b.add_fontid()
+				mata: al_b.fontid_set_font(bold_font, "Calibri", 11, "black")
+				mata: al_b.fontid_set_font_bold(bold_font, "on" )
+				mata: al_b.fontid_set_font_italic(bold_font, "off" )  
 
-				mata assertlist_header = b.add_fmtid()
-				mata: b.fmtid_set_fontid(assertlist_header, bold_font)
-				mata: b.fmtid_set_fill_pattern(assertlist_header, "solid","lightgray")
-				mata: b.fmtid_set_horizontal_align(assertlist_header, "left")
-				mata: b.fmtid_set_text_wrap(assertlist_header, "on")
+				mata assertlist_header = al_b.add_fmtid()
+				mata: al_b.fmtid_set_fontid(assertlist_header, bold_font)
+				mata: al_b.fmtid_set_fill_pattern(assertlist_header, "solid","lightgray")
+				mata: al_b.fmtid_set_horizontal_align(assertlist_header, "left")
+				mata: al_b.fmtid_set_text_wrap(assertlist_header, "on")
 				
-				mata: b.set_fmtid(1,(1,`col'),assertlist_header)
+				mata: al_b.set_fmtid(1,(1,`col'),assertlist_header)
 				
 				forvalues i = 1/`col' {
-					mata format_width_`m`i'' = b.add_fmtid()
-					mata: b.fmtid_set_text_wrap(format_width_`m`i'', "on")
-					mata: b.fmtid_set_column_width(format_width_`m`i'',`i',`i', `m`i'')
-					mata: b.fmtid_set_horizontal_align(format_width_`m`i'', "left")
-					mata: b.set_fmtid((2,`row'),`i',format_width_`m`i'')
+					mata format_width_`m`i'' = al_b.add_fmtid()
+					mata: al_b.fmtid_set_text_wrap(format_width_`m`i'', "on")
+					mata: al_b.fmtid_set_column_width(format_width_`m`i'',`i',`i', `m`i'')
+					mata: al_b.fmtid_set_horizontal_align(format_width_`m`i'', "left")
+					mata: al_b.set_fmtid((2,`row'),`i',format_width_`m`i'')
 				}
-				mata b.close_book()	
+				mata al_b.close_book()	
 			}
 		}
 	}
@@ -298,10 +319,9 @@ end
 
 ********************************************************************************
 ********************************************************************************
-******	Rename Excel Variables if Assertlit_cleanup has already ran		   *****
+******	Rename Excel Variables if Assertlist_cleanup has already run		   *****
 ********************************************************************************
 ********************************************************************************
-capture program drop assertlist_export_ids_clean_up
 program define assertlist_export_ids_clean_up
 
 	qui {
@@ -309,8 +329,6 @@ program define assertlist_export_ids_clean_up
 		syntax,  EXCEL(string asis) SHEET(string asis) [FORMAT]
 	    
 		* Put the new variable name into excel file
-		putexcel set "`excel'.xlsx", modify sheet("`sheet'") 
-		
 		local n 1
 		foreach v of varlist * {
 			local header `v'
@@ -327,9 +345,29 @@ program define assertlist_export_ids_clean_up
 				local header Assertion Tag or Syntax for `i'`abbreviation' Failed Assertion
 			}
 			
-			mata: st_local("xlcolname", invtokens(numtobase26(`n')))
-			putexcel `xlcolname'1 = "`header'"
+			mata: assertlist_export_ids_header("`excel'.xlsx", "`sheet'", `n', "`header'")
 			local ++n
 		}
 	}
+end
+
+********************************************************************************
+********************************************************************************
+******					Write text to one cell of row 1					   *****
+********************************************************************************
+********************************************************************************
+* This is used in place of putexcel, because putexcel set would replace the workbook that
+* the user may have chosen with putexcel set
+version 16
+mata:
+void assertlist_export_ids_header(string scalar file, string scalar sheet, real scalar col, string scalar text)
+{
+	class xl scalar b
+
+	b = xl()
+	b.load_book(file)
+	b.set_sheet(sheet)
+	b.put_string(1, col, text)
+	b.close_book()
+}
 end
