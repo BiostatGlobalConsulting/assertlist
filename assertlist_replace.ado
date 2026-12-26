@@ -1,4 +1,4 @@
-*! assertlist_replace version 1.11 - Biostat Global Consulting - 2026-12-22
+*! assertlist_replace version 1.13 - Biostat Global Consulting - 2026-12-26
 * This program can be used after assertlist and assertlist_cleanup to pull the 
 * replace statements from the Excel file and put them in a .do file.
 
@@ -95,6 +95,25 @@
 *										variable was set to spaces
 *										If an ID cell is empty, the row is found with missing(), because the cell is empty
 *										for .a to .z as well as for .
+* 2026-12-25	1.12	Claude for D Rhoda	Read the column where a reviewer records what they found if no correction is needed
+*										The entries are OK and UNABLE. Rows with an entry and no correction are listed as
+*										comments in the .do file. An entry that is not one of these is reported
+*										A correction in a row that also has one of these entries is not used
+*										Show how many rows were corrected, confirmed, not checked and not reviewed
+*										A .do file is written if there are entries, even if there are no corrections
+*										The characters that begin a comment, or continue a line, are written with spaces between
+*										them if they are in TAG, COMMENTS, REVIEWER or DATE. Before, they could hide the
+*										corrections below them in the .do file, with no error message
+* 2026-12-26	1.13	Claude for D Rhoda	DATASET1 and DATASET2 can have a period in the name, such as survey_v1.2
+*										The note Check is kept if the same value is on more than one sheet
+*										The row shown for a conflict is the row in Excel. Before, rows without a correction were not counted
+*										A row with a correction that is not used, or an entry that is not OK or UNABLE, always counts as
+*										Needs attention. Before, it counted as Corrected if another correction in the row was used
+*										A fix sheet that has no rows, because someone deleted or emptied them, is skipped. Before, it
+*										stopped the program
+*										A correction is commented out if DATASET1 has no variable with that name. Before, it stopped the
+*										.do file
+*										The .do file no longer says that information is missing if a correction is not used for another reason
 *******************************************************************************
 *
 * Contact Dale Rhoda (Dale.Rhoda@biostatglobal.com) with comments & suggestions.
@@ -125,6 +144,12 @@ program define assertlist_replace
 	forvalues i = 1/2 {
 		if lower(substr("`dataset`i''",-4,.)) == ".dta"  ///
 			local dataset`i' `=substr("`dataset`i''",1,length("`dataset`i''")-4)'
+	}
+	
+	* If there is a period in the name, Stata does not add .dta by itself, so write it in the .do file
+	forvalues i = 1/2 {
+		local ending`i'
+		if strpos("`dataset`i''",".") > 0 local ending`i' .dta
 	}
 	
 	* The .do file saves DATASET2, so it must not be the same file as DATASET1
@@ -167,7 +192,11 @@ program define assertlist_replace
 		* Open post file 
 		capture postclose al_post_handle
 		tempfile fix
-		postfile al_post_handle str100(sheet) float(sheetnum row varnum) str2045(tif trif assertion tag replacement varname comment corrections) using "`fix'", replace
+		postfile al_post_handle str100(sheet) float(sheetnum row varnum) str2045(tif trif assertion tag replacement varname comment corrections) long(excelrow) using "`fix'", replace
+		
+		* One observation for each row of the fix sheets, for the results of the review
+		tempname reviews
+		frame create `reviews' str100(sheet) sheetnum long(excelrow) byte(hascolumn byhand ncorrected) strL(entry code ids assertion tag values)
 
 		* Go through each of the sheets to determine if they are fix
 		local cleanup 0
@@ -191,6 +220,18 @@ program define assertlist_replace
 					noi di as text "Sheet `sheet' was not made by assertlist, so it is skipped."
 					continue
 				}
+				
+				* If every row was deleted or emptied, there is nothing to read
+				local rows 0
+				foreach v of varlist * {
+					qui count if !missing(`v')
+					if r(N) > 0 local rows 1
+				}
+				if `rows' == 0 {
+					noi di as text "Sheet `sheet' has no rows, so it is skipped."
+					continue
+				}
+				assertlist_replace_reviews, excel(`excel') sheet(`sheet') sheetnum(`b') reviews(`reviews')
 				assertlist_replace_cells, excel(`excel') sheet(`sheet')
 				
 				* Determine if there are any replace statements
@@ -210,7 +251,10 @@ program define assertlist_replace
 		
 		* If there are lines left from any sheet move on to the next steps
 		use "`fix'", clear
-		if `cleanup'==1 & `=_N' > 0 {
+		local corrections = _N
+		frame `reviews': qui count if code != ""
+		local entries = r(N)
+		if `cleanup'==1 & `corrections' + `entries' > 0 {
 			
 			qui count if strpos(comment,"* Not used:") == 1
 			if r(N) > 0 noi di as error "`r(N)' corrected value(s) could not be used. They are commented out in the .do file, with the reason."
@@ -219,19 +263,26 @@ program define assertlist_replace
 			
 			* Identify duplicates and conflicts
 			assertlist_replace_conflict, fixdata(`fix')
+			
+			* Count the rows by the result of the review, and show the counts
+			assertlist_replace_count, fixdata(`fix') reviews(`reviews')
 				
 			* Open .DO file and add opening comments
 			assertlist_replace_open, excel(`excel') dofile(`dofile') comments(`comments') ///
-				date(`date') reviewer(`reviewer') dataset1(`dataset1') dataset2(`dataset2')
+				date(`date') reviewer(`reviewer') dataset1(`dataset1'`ending1') dataset2(`dataset2'`ending2') counts(`counts')
 		
 			* Put the replace statements in .DO file
-			assertlist_replace_commands, num(`c') fixdata(`fix')
+			assertlist_replace_commands, num(`c') fixdata(`fix') reviews(`reviews')
 			
 			* Add final save to .DO file
 			file write replacement "save, replace" _n
 			file close replacement
 		}
-		else noi di as error "No corrected values provided in spreadsheet."
+		if `corrections' == 0 {
+			noi di as error "No corrected values provided in spreadsheet."
+			if `cleanup' == 1 & `entries' > 0 noi di as error "The .do file has only comments about the rows that were reviewed."
+			if `cleanup' == 1 & `entries' == 0 assertlist_replace_count, fixdata(`fix') reviews(`reviews')
+		}
 	}
 	
 end
@@ -293,10 +344,23 @@ program assertlist_replace_cleanup
 			``i'' ``=`i'+1'' ``=`i'+2''
 		}
 		
+		* The result of the review is needed below, so give it a name that does not depend on assertlist_cleanup
+		foreach v of varlist * {
+			if strpos("`: var label `v''","_al_review_") == 1 | strpos("`: var label `v''","If Not Corrected: ") == 1 rename `v' _al_entry
+		}
+		capture confirm variable _al_entry, exact
+		if _rc != 0 gen _al_entry = "", before(_al_var_1)
+		
+		* The assertion and tag go in comments, so they must not end the comment or hide the lines below it
+		foreach v in _al_assertion_syntax _al_tag {
+			capture confirm string variable `v'
+			if _rc == 0 mata: assertlist_replace_clean("`v'")
+		}
+		
 		* Drop the variables from LIST option if specified
 		local droplist
 		foreach v of varlist _al_tag-_al_var_1 {
-				if !inlist("`v'","_al_tag","_al_var_1") local droplist `droplist' `v'
+				if !inlist("`v'","_al_tag","_al_var_1","_al_entry") local droplist `droplist' `v'
 		}
 		
 		* Now drop the LIST option variables so they are not included in IDLIST
@@ -328,8 +392,9 @@ program assertlist_replace_cleanup
 		************************************************************************
 		* Drop any rows that are missing all variables
 		local dropall
+		gen long _al_excelrow = _n + 1
 		foreach v of varlist * {
-			local dropall `dropall' missing(`v') &
+			if "`v'" != "_al_excelrow" local dropall `dropall' missing(`v') &
 		}
 		
 		local dropall = substr("`dropall'",1,length("`dropall'")-2)
@@ -408,6 +473,15 @@ program assertlist_replace_cleanup
 		* Look up missing value types and convert dates
 		assertlist_replace_dates, num(`c') dataset1(`dataset1')
 		
+		* A correction and the entry OK or UNABLE contradict each other, so do not use the correction
+		tostring _al_entry, replace
+		gen _al_code = ustrupper(ustrtrim(_al_entry))
+		replace _al_code = "" if _al_code == "."
+		forvalues i = 1/`c' {
+			replace _al_reason_`i' = "This row has a correction and the entry " + _al_code + ". Remove one of them, or remove the * from the statement below." ///
+				if inlist(_al_code,"OK","UNABLE") & !missing(_al_correct_var_`i') & _al_reason_`i' == ""
+		}
+		
 		* Run subprogram to populate replace statements in dataset and excel file
 		assertlist_pop_replace_statement, idlist(`idlist') //sheet(`sheet') excel(`excel') 
 	
@@ -473,7 +547,7 @@ program assertlist_replace_cleanup
 				if `"`=_al_replace_var_`n'[`i']'"' != "" ///
 					post al_post_handle (`"`sheet'"') (`sheetnum') (`i') (`n') (`"`tifvar' `=tif[`i']'"') ///
 					(`"`=_al_replace_var_`n'[`i']' `=tif[`i']'"') (`"`=_al_assertion_syntax[`i']'"') ///
-					(`"`=_al_tag[`i']'"') (`"`=_al_replace_var_`n'[`i']'`=idlist[`i']'"') (`"`=_al_var_`n'[`i']'"') (`"`comment'"') (`"`: label make_corrections `ok''"')
+					(`"`=_al_tag[`i']'"') (`"`=_al_replace_var_`n'[`i']'`=idlist[`i']'"') (`"`=_al_var_`n'[`i']'"') (`"`comment'"') (`"`: label make_corrections `ok''"') (_al_excelrow[`i'])
 			}
 		}
 	}
@@ -664,6 +738,8 @@ program assertlist_replace_dates
 		tempname lookup ms
 		frame create `lookup'
 		if "`dataset1'" != "" capture frame `lookup': use in 1 using "`dataset1'.dta"
+		* Names of variables can be checked only if DATASET1 was opened
+		frame `lookup': local opened = c(k) > 0
 		
 		forvalues i = 1/`num' {
 			gen _al_reason_`i' = ""
@@ -677,6 +753,8 @@ program assertlist_replace_dates
 					frame `lookup' {
 						capture local vartype : type `varname'
 						capture local varfmt : format `varname'
+						capture confirm variable `varname', exact
+						local found = _rc == 0
 					}
 					if missing(_al_var_type_`i'[`n']) replace _al_var_type_`i' = "`vartype'" in `n'
 					local vartype `=_al_var_type_`i'[`n']'
@@ -759,6 +837,8 @@ program assertlist_replace_dates
 							!regexm(`"`macval(typed)'"',"^\.[a-z]?$") & `"`macval(typed)'"' != "!MISSING!" ///
 							local reason This is not a number, but the variable is numeric.
 					}
+					if `opened' == 1 & `found' == 0 & _al_var_`i'[`n'] != "<ADD VAR NAME HERE>" ///
+						local reason DATASET1 has no variable with this name.
 					if "`reason'" != "" replace _al_reason_`i' = "`reason'" in `n'
 				}
 			}
@@ -826,6 +906,16 @@ program define assertlist_replace_conflict
 		use "`fixdata'", clear
 		compress
 		
+		* If there are entries but no corrected values, there is nothing to compare
+		if _N == 0 {
+			foreach v in tifn trifn conflict num_conflict duplicate {
+				gen `v' = .
+			}
+			gen checknote = ""
+			save "`fixdata'", replace
+			exit
+		}
+		
 		* Create count of each `if clause' and replace statement
 		bysort tif: gen tifn=_N if corrections == "Make corrections"
 		bysort tif trif: gen trifn=_N if corrections == "Make corrections"
@@ -838,6 +928,9 @@ program define assertlist_replace_conflict
 		
 		* Create variable to show if duplicate
 		gen duplicate=tifn==trifn if tifn > 1 & corrections == "Make corrections"
+		
+		* The comment about duplicates and conflicts takes the place of any other, so keep the note Check
+		gen checknote = comment if strpos(comment,"* Check:") == 1 & (duplicate == 1 | conflict == 1)
 		
 		*gen comment=""
 		forvalues i = 1/`=_N' {
@@ -857,7 +950,7 @@ program define assertlist_replace_open
 
 syntax , EXCEL(string asis) [ DOfile(string asis) COMMENTS(string asis) ///
 							DATE(string asis) REVIEWER(string asis) ///
-							DATASET1(string asis) DATASET2(string asis) ]
+							DATASET1(string asis) DATASET2(string asis) COUNTS(string asis) ]
 							
 							
 	noi di as text "Creating `dofile'.do file..."
@@ -880,6 +973,11 @@ syntax , EXCEL(string asis) [ DOfile(string asis) COMMENTS(string asis) ///
 		file write replacement "* `excel'.xlsx fix tabs." _n
 		file write replacement "* .DO File created on $S_DATE" _n
 		file write replacement " " _n
+		
+		* These go in comments, too
+		foreach v in date reviewer comments {
+			mata: st_local("`v'", assertlist_replace_safe(st_local("`v'")))
+		}
 		
 		* Add Date and Reviewer if provided
 		if `"`date'"' != "" | `"`reviewer'"'!="" 	file write replacement "* These changes were reviewed: " _n
@@ -932,6 +1030,10 @@ syntax , EXCEL(string asis) [ DOfile(string asis) COMMENTS(string asis) ///
 			}
 		}
 			
+		* Add the number of rows by the result of the review
+		file write replacement " " _n
+		assertlist_replace_show file `counts'
+		
 		* Add comments regarding conflicts at top of file
 		qui count if num_conflict==1			
 		local c `=r(N)'
@@ -945,12 +1047,12 @@ syntax , EXCEL(string asis) [ DOfile(string asis) COMMENTS(string asis) ///
 			if `c' == 1 file write replacement "* There is `c' set of conflicting replace statements at the bottom of this .do file." _n
 			else file write replacement "* There are `c' sets of conflicting replace statements at the bottom of this .do file." _n
 			
-			* grab count of all those that could not be replaced
+			* grab count of all those that could not be replaced. Each has its own reason in the file
 			qui count if missing(tifn)
 			local no_corrections = r(N)
 			if `no_corrections' > 0 {
-				if `no_corrections' == 1 file write replacement "* There is 1 corrected value that could not be used because all the required information was not provided."_n
-				else file write replacement "* There are `no_corrections' corrected values that could not be used because all the required information was not provided."_n
+				if `no_corrections' == 1 file write replacement "* There is 1 corrected value that could not be used. It is commented out, with the reason." _n
+				else file write replacement "* There are `no_corrections' corrected values that could not be used. They are commented out, with the reason." _n
 				file write replacement " " _n
 			}
 			file write replacement "* Review each line and uncomment the replace statement with the correct value." _n
@@ -972,7 +1074,7 @@ end
 ********************************************************************************
 program assertlist_replace_commands
 
-	syntax , NUM(string asis) FIXDATA(string asis)
+	syntax , NUM(string asis) FIXDATA(string asis) REVIEWS(string asis)
 
 	noi di as text "Put replace statement in .DO file..."
 
@@ -1013,8 +1115,8 @@ program assertlist_replace_commands
 				local no = `r(N)'
 				if `no' > 0 {
 					file write replacement "********************************************************************************" _n
-					if `no' == 1 file write replacement "* 1 corrected value could not be used because not all the required information was provided: " _n		
-					else file write replacement "* `no' corrected values could not be used because not all the required information was provided: " _n		
+					if `no' == 1 file write replacement "* 1 corrected value in a row added by hand could not be used: " _n		
+					else file write replacement "* `no' corrected values in rows added by hand could not be used: " _n		
 					file write replacement " " _n
 				}
 				
@@ -1028,6 +1130,8 @@ program assertlist_replace_commands
 									
 					forvalues i = 1/`=_N' {
 						if "`=comment[`i']'"!="" file write replacement `"`=comment[`i']'"' _n
+						if checknote[`i'] != "" file write replacement (checknote[`i']) _n
+						if note[`i'] != "" file write replacement (note[`i']) _n
 						if "`=corrections[`i']'"!="Cannot make corrections" & missing(assertion) file write replacement "* Replacements made because: <ADD REASON HERE>" _n
 						if "`=corrections[`i']'"!="Cannot make corrections" file write replacement `"`=replacement[`i']'"' _n
 						if "`=corrections[`i']'"=="Cannot make corrections" file write replacement `"* `=replacement[`i']'"' _n
@@ -1040,6 +1144,9 @@ program assertlist_replace_commands
 			restore
 		}
 
+		* List the rows that were reviewed and have no correction
+		assertlist_replace_comments, reviews(`reviews')
+		
 		* Now write out all the conflicts
 		if `num'>=1 {
 			use "`fixdata'", clear
@@ -1061,8 +1168,9 @@ program assertlist_replace_commands
 				file write replacement "* Conflict #`i' - `=tifn[1]' Lines " _n
 				forvalues n = 1/`=tifn[1]' {
 					file write replacement "* Line `n' " _n
-					file write replacement `"* Sheet: `=sheet[`n']'     Row:`=row[`n']'     Variable Number:`=varnum[`n']'     Varname: `=varname[`n']'"' _n
+					file write replacement `"* Sheet: `=sheet[`n']'     Row:`=excelrow[`n']'     Variable Number:`=varnum[`n']'     Varname: `=varname[`n']'"' _n
 					file write replacement `"* Assertion: `=assertion[`n']' 	Tag: `=tag[`n']'	"' _n
+					if checknote[`n'] != "" file write replacement (checknote[`n']) _n
 					file write replacement `"* `=replacement[`n']'"' _n
 					file write replacement " " _n
 				}
@@ -1073,6 +1181,327 @@ program assertlist_replace_commands
 			}
 		}
 	}	
+end
+
+********************************************************************************
+********************************************************************************
+******			Read the results of the review on one sheet				   *****
+********************************************************************************
+********************************************************************************
+* Adds one observation to the frame REVIEWS for each row of the sheet:
+* 	hascolumn	1 if the sheet has the column for the result of a review
+* 	byhand		1 if the row was added by the user
+* 	ncorrected	number of corrected values that were typed
+* 	entry		what was typed as the result of the review
+* 	code		OK, UNABLE, OTHER (anything else) or empty
+* 	ids			the ID values, written as a condition
+* 	values		the CHECKLIST variables and their current values
+* The text is for comments in the .do file
+program assertlist_replace_reviews
+
+	syntax , EXCEL(string asis) SHEET(string asis) SHEETNUM(int) REVIEWS(string asis)
+	
+	qui {
+		tempname work shown
+		frame create `shown'
+		frame `shown': import excel "`excel'.xlsx", sheet("`sheet'") firstrow clear allstring
+		
+		frame create `work'
+		frame `work' {
+			import excel "`excel'.xlsx", sheet("`sheet'") firstrow clear
+			
+			* Read each column as text. All are read at once, because opening the file for each one is slow
+			local k = c(k)
+			local texts
+			forvalues col = 1/`k' {
+				tempvar text`col'
+				gen strL `text`col'' = ""
+				local texts `texts' `text`col''
+			}
+			mata: assertlist_replace_text("`excel'.xlsx", "`sheet'", "`texts'", "`shown'")
+			
+			* Find the columns
+			foreach v in seq obs syntax tag entry {
+				gen strL _al_x_`v' = ""
+			}
+			gen strL _al_x_ids = ""
+			gen strL _al_x_values = ""
+			gen byte _al_x_n = 0
+			local hascolumn 0
+			local beforeassertion 1
+			local col 0
+			foreach v of varlist * {
+				local ++col
+				if `col' > `k' continue, break
+				local label : var label `v'
+				local text `text`col''
+				
+				local use
+				if inlist("`label'","_al_check_sequence","Assertion Sequence Number") 			local use seq
+				if inlist("`label'","_al_obs_number","Observation Number in Dataset") 			local use obs
+				if inlist("`label'","_al_tag","User Specified Additional Information") 			local use tag
+				if inlist("`label'","_al_assertion_syntax","Assertion Syntax","Assertion Syntax That Failed") {
+					local use syntax
+					local beforeassertion 0
+				}
+				if strpos("`label'","_al_review_") == 1 | strpos("`label'","If Not Corrected: ") == 1 {
+					local use entry
+					local hascolumn 1
+				}
+				if "`use'" != "" replace _al_x_`use' = ustrtrim(`text')
+				
+				* An ID variable. An empty cell is a missing value
+				else if `beforeassertion' == 1 & !inlist("`label'","_al_num_var_checked","Number of Variables Checked in Assertion") {
+					local q
+					if substr("`: type `v''",1,3) == "str" local q char(34) +
+					local q2 = cond("`q'" == "", "", "+ char(34)")
+					replace _al_x_ids = _al_x_ids + cond(_al_x_ids == "", "", " & ") + ///
+						cond(`text' == "", "missing(`v')", "`v' == " + `q' `text' `q2')
+				}
+				
+				* The four columns of a CHECKLIST variable: name, type, current value, correction
+				if strpos("`label'","_al_var_type_") == 1 | strpos("`label'","Value type of Variable") == 1 		local type `text'
+				else if strpos("`label'","_al_var_") == 1 | strpos("`label'","Name of Variable") == 1 			local name `text'
+				if strpos("`label'","_al_original_var_") == 1 | strpos("`label'","Current Value of Variable") == 1 {
+					replace _al_x_values = _al_x_values + cond(_al_x_values == "", "", ", ") + `name' + ///
+						cond(`text' == "", " is missing", " = " + cond(substr(`type',1,3) == "str", char(34) + `text' + char(34), `text')) if `name' != ""
+				}
+				if strpos("`label'","_al_correct_var_") == 1 | strpos("`label'","Blank Space") == 1 replace _al_x_n = _al_x_n + (ustrtrim(`text') != "")
+			}
+			
+			gen _al_x_code = cond(inlist(ustrupper(_al_x_entry),"OK","UNABLE"), ustrupper(_al_x_entry), cond(_al_x_entry == "", "", "OTHER"))
+			replace _al_x_ids = "_n == " + _al_x_obs if _al_x_ids == ""
+			
+			* The text goes in comments, so nothing in it may end the comment or hide the lines below it
+			foreach v in entry ids syntax tag values {
+				mata: assertlist_replace_clean("_al_x_`v'")
+			}
+			
+			forvalues i = 1/`=_N' {
+				if _al_x_seq[`i'] != "" | _al_x_n[`i'] > 0 | _al_x_code[`i'] != "" ///
+					frame post `reviews' ("`sheet'") (`sheetnum') (`i'+1) (`hascolumn') (_al_x_seq[`i'] == "") (_al_x_n[`i']) ///
+						(_al_x_entry[`i']) (_al_x_code[`i']) (_al_x_ids[`i']) (_al_x_syntax[`i']) (_al_x_tag[`i']) (_al_x_values[`i'])
+			}
+		}
+		frame drop `work'
+		frame drop `shown'
+	}
+
+end
+
+********************************************************************************
+********************************************************************************
+******				Count the rows by the result of the review			   *****
+********************************************************************************
+********************************************************************************
+* Each row that assertlist wrote is in one group, so the groups add up to all of those rows:
+* 	1 corrected			every corrected value in the row is used, and there is no other entry
+* 	2 confirmed			the entry OK
+* 	3 not checked		the entry UNABLE
+* 	4 not reviewed		no entry and no corrected value
+* 	5 needs attention	another entry, or a corrected value that is not used
+* Leaves FIXDATA in memory
+program assertlist_replace_count
+
+	syntax , FIXDATA(string asis) REVIEWS(string asis)
+	
+	qui {
+		* Number of corrected values in each row that are used
+		use "`fixdata'", clear
+		tempfile used
+		if _N > 0 {
+			gen byte nused = corrections == "Make corrections" & conflict != 1
+			collapse (sum) nused, by(sheetnum excelrow)
+		}
+		else {
+			gen nused = .
+			keep sheetnum excelrow nused
+		}
+		save `used'
+		
+		frame `reviews' {
+			merge 1:1 sheetnum excelrow using `used', keep(master match) nogenerate
+			replace nused = 0 if missing(nused)
+			sort sheetnum excelrow
+			gen byte result = 4
+			replace result = 2 if code == "OK"
+			replace result = 3 if code == "UNABLE"
+			replace result = 1 if nused > 0
+			replace result = 5 if code == "OTHER" | ncorrected > nused
+			
+			local counts
+			forvalues i = 1/5 {
+				count if result == `i' & byhand == 0
+				local counts `counts' `r(N)'
+			}
+			count if byhand == 1
+			local counts `counts' `r(N)'
+			
+			* Sheets made before assertlist 2.29
+			levelsof sheetnum if hascolumn == 0, local(old)
+			local counts `counts' `=wordcount("`old'")'
+			
+			count if code == "OTHER"
+			local other = r(N)
+		}
+		
+		* An entry that is not OK or UNABLE is reported beside the corrected value of its row
+		use "`fixdata'", clear
+		gen strL note = ""
+		if _N > 0 {
+			tempvar link
+			frlink m:1 sheetnum excelrow, frame(`reviews') generate(`link')
+			frget _al_code = code _al_entry = entry, from(`link')
+			replace note = "* Check: The entry " + char(34) + _al_entry + char(34) + " is not OK or UNABLE. The correction is used." ///
+				if _al_code == "OTHER" & corrections == "Make corrections" & conflict != 1
+			drop `link' _al_code _al_entry
+		}
+		save "`fixdata'", replace
+		
+		if `other' == 1 noi di as error "1 entry is not OK or UNABLE. It does not count as a review. Look for it in the .do file."
+		if `other' > 1 	noi di as error "`other' entries are not OK or UNABLE. They do not count as reviews. Look for them in the .do file."
+		noi assertlist_replace_show window `counts'
+	}
+	c_local counts `counts'
+
+end
+
+********************************************************************************
+********************************************************************************
+******		Show the counts in the Results window or write them in the file	   *****
+********************************************************************************
+********************************************************************************
+program assertlist_replace_show
+
+	args where corrected confirmed unable notreviewed attention byhand old
+	
+	local line1 Rows on the fix tabs, by the result of the review:
+	local line2 "  Corrected: `corrected'"
+	local line3 "  Confirmed against the source record (OK): `confirmed'"
+	local line4 "  Source record could not be checked (UNABLE): `unable'"
+	local line5 "  Not reviewed: `notreviewed'"
+	if `attention' > 0 	local line6 "  Needs attention: `attention'"
+	if `byhand' > 0 	local line7 "  Rows added by hand: `byhand'"
+	if `old' == 1 		local line8 1 fix tab has no column for the result of a review. Rows there without a correction count as not reviewed.
+	if `old' > 1 		local line8 `old' fix tabs have no column for the result of a review. Rows there without a correction count as not reviewed.
+	
+	forvalues i = 1/8 {
+		if "`line`i''" == "" continue
+		if "`where'" == "file" 	file write replacement "* `line`i''" _n
+		else 					di as text "`line`i''"
+	}
+
+end
+
+********************************************************************************
+********************************************************************************
+******		List the rows that were reviewed and have no correction		   *****
+********************************************************************************
+********************************************************************************
+program assertlist_replace_comments
+
+	syntax , REVIEWS(string asis)
+	
+	qui frame `reviews' {
+		* A row with a correction is with the replace statements, unless its entry has to be reported here
+		gen byte listed = (ncorrected == 0 & code != "") | (code == "OTHER" & nused == 0)
+		count if listed
+		if r(N) > 0 {
+			file write replacement "********************************************************************************" _n
+			file write replacement "********************************************************************************" _n
+			file write replacement " " _n
+			file write replacement "* Results of the review, for rows without a correction that is used:" _n
+			file write replacement " " _n
+			forvalues i = 1/`=_N' {
+				if listed[`i'] == 0 continue
+				if code[`i'] == "OTHER" file write replacement ("* Not used: The entry " + char(34) + entry[`i'] + char(34) + " is not OK or UNABLE.") _n
+				file write replacement ("* Sheet " + sheet[`i'] + ", row " + string(excelrow[`i'],"%12.0f") + ": " + ids[`i']) _n
+				if assertion[`i'] != "" file write replacement ("*   Failed assertion: " + assertion[`i'] + cond(tag[`i'] == "", "", " / Tag: " + tag[`i'])) _n
+				if code[`i'] == "OK" 		file write replacement "*   Entry: OK (confirmed against the source record)" _n
+				if code[`i'] == "UNABLE" 	file write replacement "*   Entry: UNABLE (source record could not be checked)" _n
+				if code[`i'] == "OTHER" 	file write replacement ("*   Entry: " + entry[`i']) _n
+				if values[`i'] != "" 		file write replacement ("*   " + values[`i']) _n
+				file write replacement " " _n
+			}
+		}
+	}
+
+end
+
+********************************************************************************
+********************************************************************************
+******				Make text safe for a comment in a .do file			   *****
+********************************************************************************
+********************************************************************************
+* In a line that begins with *, Stata still sees the marks that begin and end a comment, and
+* three slashes continue the line on the next one. So put a space between the characters.
+* The marks are written with char() here because Stata would see them in this program, too
+version 16
+mata:
+string scalar assertlist_replace_safe(string scalar original)
+{
+	string scalar		text, slash, star
+	real scalar			j
+
+	slash = char(47)
+	star = char(42)
+	text = original
+	for (j = 9; j <= 13; j++) text = subinstr(text, char(j), " ")
+	text = subinstr(text, slash + star, slash + " " + star)
+	text = subinstr(text, star + slash, star + " " + slash)
+	while (strpos(text, slash * 3)) text = subinstr(text, slash * 3, slash + " " + slash + " " + slash)
+	return(text)
+}
+
+// The same for each observation of a string variable
+void assertlist_replace_clean(string scalar name)
+{
+	string colvector	text
+	real scalar			i
+
+	text = st_sdata(., name)
+	for (i = 1; i <= rows(text); i++) text[i] = assertlist_replace_safe(text[i])
+	st_sstore(., name, text)
+}
+
+// The columns as text, in the variables NAMES. Numbers are written without rounding, and dates as Excel shows them
+void assertlist_replace_text(string scalar file, string scalar sheet, string scalar names, string scalar textframe)
+{
+	class xl scalar		b
+	string matrix		type, shown
+	string colvector	formats
+	string scalar		current
+	real matrix			x
+	real scalar			i, j, k, cols
+
+	b = xl()
+	b.load_book(file)
+	b.set_sheet(sheet)
+	cols = cols(tokens(names))
+	type = b.get_cell_type((2, st_nobs()+1), (1, cols))
+	x = b.get_number((2, st_nobs()+1), (1, cols))
+	b.close_book()
+
+	current = st_framecurrent()
+	st_framecurrent(textframe)
+	shown = st_sdata(., 1..cols)
+	st_framecurrent(current)
+
+	// The shortest format that gives back the same number
+	formats = "%" :+ strofreal(9::21) :+ ".0g"
+	for (k = 1; k <= cols; k++) {
+		for (i = 1; i <= st_nobs(); i++) {
+			// A number that is shown as a number. With set dp comma, 1.5 is shown as 1,5
+			if (type[i,k] != "string" & x[i,k] < . & strtoreal(subinstr(shown[i,k], ",", ".")) < .) {
+				for (j = 1; j <= rows(formats); j++) {
+					shown[i,k] = strofreal(x[i,k], formats[j])
+					if (strtoreal(subinstr(shown[i,k], ",", ".")) == x[i,k]) break
+				}
+			}
+		}
+	}
+	st_sstore(., tokens(names), shown)
+}
 end
 
 ********************************************************************************

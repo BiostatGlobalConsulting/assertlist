@@ -168,12 +168,12 @@ assertlist_cleanup, excel(al_demo_part4) name(al_demo_part4_clean) format idsort
 * Step 3. Someone looks up the right values and types them in the yellow cells.
 * You would do this in Excel. Here we use putexcel so the demo can continue.
 * Row 2 is the AMC Concord, row 3 is the AMC Pacer and row 4 is the Pont. Grand Prix.
-* Column J holds the correct value of the first CHECKLIST variable. Column N is for the second.
-* We leave N4 empty, because the length of the Pont. Grand Prix is right.
+* Column K holds the correct value of the first CHECKLIST variable. Column O is for the second.
+* We leave O4 empty, because the length of the Pont. Grand Prix is right.
 putexcel set al_demo_part4_clean.xlsx, modify sheet(checks_fix)
-putexcel J2 = 22		// mpg
-putexcel J3 = 4749		// price
-putexcel J4 = 3210		// weight
+putexcel K2 = 22		// mpg
+putexcel K3 = 4749		// price
+putexcel K4 = 3210		// weight
 putexcel close
 
 * Step 4. Turn the corrections into a do-file. Nothing in the data changes yet.
@@ -213,22 +213,22 @@ assertlist inrange(mpg, 10, 45), 	`out' sheet(second) checklist(mpg rep78)
 
 * Sheet first_fix: row 2 is the AMC Concord (mpg) and row 3 is the AMC Pacer (price)
 putexcel set al_demo_part5.xlsx, modify sheet(first_fix)
-putexcel J2 = 22						// mpg
-putexcel J3 = 4749						// price
+putexcel K2 = 22						// mpg
+putexcel K3 = 4749						// price
 * You can add a row by hand. Fill in the ID, the variable name and the correct value.
 putexcel D4 = "Buick Opel"
-putexcel G4 = "rep78"
-putexcel J4 = 3
+putexcel H4 = "rep78"
+putexcel K4 = 3
 * This row has no variable name, so the correction cannot be used
 putexcel D5 = "Dodge Colt"
-putexcel J5 = 4
+putexcel K5 = 4
 putexcel close
 
 * Sheet second_fix: row 2 is the AMC Pacer (price) and row 3 is the AMC Concord (mpg, rep78)
 putexcel set al_demo_part5.xlsx, modify sheet(second_fix)
-putexcel J2 = 4794						// a CONFLICT: the other reviewer typed 4749
-putexcel J3 = 22						// a DUPLICATE: the other reviewer also typed 22
-putexcel N3 = "!MISSING!"				// change rep78 to missing
+putexcel K2 = 4794						// a CONFLICT: the other reviewer typed 4749
+putexcel K3 = 22						// a DUPLICATE: the other reviewer also typed 22
+putexcel O3 = "!MISSING!"				// change rep78 to missing
 putexcel close
 
 assertlist_replace, excel(al_demo_part5) dofile(al_demo_part5_corrections) ///
@@ -237,7 +237,7 @@ assertlist_replace, excel(al_demo_part5) dofile(al_demo_part5_corrections) ///
 * In the do-file:
 *  - the duplicate is written once for each sheet, with a comment
 *  - the conflict is commented out at the bottom. Remove the * from the value you choose.
-*    "Row" there counts from the first row below the headers, so Row 1 is row 2 in Excel.
+*    "Row" there is the number of the row in Excel.
 *  - the correction with no variable name is commented out
 type al_demo_part5_corrections.do
 do al_demo_part5_corrections.do
@@ -245,15 +245,30 @@ do al_demo_part5_corrections.do
 * The AMC Pacer still has a price of 47490, because nobody has settled the conflict
 list make mpg price rep78 if inlist(make, "AMC Concord", "AMC Pacer", "Buick Opel", "Dodge Colt"), noobs
 
-* If nobody has typed a correction, assertlist_replace says so and makes no do-file
+* If nobody has typed anything, assertlist_replace says so and makes no do-file
 assertlist_replace, excel(al_demo_part4) dofile(al_demo_not_made)
+
+* Sometimes a value is unusual but right. Type OK in column G if you confirmed it against the
+* source record, or UNABLE if you could not check the source record. FORMAT makes these cells
+* light blue. assertlist_replace makes no replace statement for these rows. It lists them as
+* comments in the do-file and counts them at the top.
+use al_demo_auto_original, clear
+assertlist price < 14000, excel(al_demo_part5_review) sheet(price) fix format ///
+	idlist(make) checklist(price) tag(Price seems high)
+putexcel set al_demo_part5_review.xlsx, modify sheet(price_fix)
+putexcel G2 = "OK"
+putexcel G3 = "UNABLE"
+putexcel close
+assertlist_replace, excel(al_demo_part5_review) dofile(al_demo_part5_review) ///
+	dataset1(al_demo_auto_original) dataset2(al_demo_auto_reviewed)
+type al_demo_part5_review.do
 
 * If you use FIX without IDLIST, the corrections use the row number (_n). That works only if
 * the dataset has the same rows in the same order when you run the do-file.
 use al_demo_auto_errors, clear
 assertlist inrange(mpg, 10, 45), excel(al_demo_part5_no_ids) sheet(mpg) fix checklist(mpg)
 putexcel set al_demo_part5_no_ids.xlsx, modify sheet(mpg_fix)
-putexcel I2 = 22
+putexcel J2 = 22
 putexcel close
 assertlist_replace, excel(al_demo_part5_no_ids) dofile(al_demo_part5_no_ids) ///
 	dataset1(al_demo_auto_errors) dataset2(al_demo_auto_part5_no_ids)
@@ -354,10 +369,10 @@ capture noisily assertlist penta2 > penta1 if !missing(penta1, penta2), idlist(h
 gen double id_dob = dob
 assertlist penta2 > penta1 if !missing(penta1, penta2), idlist(hhid id_dob) list(dob)
 
-* Correct a date. With two ID variables, column K is for the first CHECKLIST variable and
-* column O is for the second. In Excel you would simply type the date.
+* Correct a date. With two ID variables, column L is for the first CHECKLIST variable and
+* column P is for the second. In Excel you would simply type the date.
 putexcel set al_demo_part8.xlsx, modify sheet(doses_fix)
-putexcel O2 = (td(17apr2025)), asdate	// penta2; the year was wrong
+putexcel P2 = (td(17apr2025)), asdate	// penta2; the year was wrong
 
 * Add a row to correct a TEXT variable. assertlist_replace looks in DATASET1 to learn that
 * district holds text, so it puts quotation marks around the new value. If you do not specify
@@ -365,8 +380,8 @@ putexcel O2 = (td(17apr2025)), asdate	// penta2; the year was wrong
 * variable name, and FORMAT hides it.
 putexcel D3 = "0128"
 putexcel E3 = 2
-putexcel H3 = "district"
-putexcel K3 = "East"
+putexcel I3 = "district"
+putexcel L3 = "East"
 putexcel close
 
 assertlist_replace, excel(al_demo_part8) dofile(al_demo_part8_corrections) ///

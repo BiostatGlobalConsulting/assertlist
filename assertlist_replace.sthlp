@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 1.11 22Dec2026}{...}
+{* *! version 1.13 26Dec2026}{...}
 {vieweralsosee "[D] assert" "mansection D assert"}{...}
 {viewerjumpto "Syntax" "assertlist_replace##syntax"}{...}
 {viewerjumpto "Description" "assertlist_replace##description"}{...}
@@ -40,7 +40,7 @@ column titles and formatting.{p_end}
 {pstd} {cmd: assertlist_replace} also looks across all tabs for duplicate and conflicting values based on the {help assertlist##idlist:IDLIST} provided in the original assertlist command. 
 	Duplicate statements are noted above the replace command so if a value needs to be changed the user knows how many other lines will also need to be updated. 
 	Conflicting statements are commented out and put at the bottom of the .do file for review. The user will need to review each line and select the appropriate value by removing the
-{bf:*} before the replace statement.
+{bf:*} before the replace statement. The .do file shows the sheet and the Excel row of each one.
 	{p_end} 
 {pstd} {cmd:assertlist_replace} can only be used if the {help assertlist##excel:EXCEL} and {help assertlist##fix:FIX} options were specified while running {cmd:assertlist}. 
 	If the output file does not exist, the program will exit immediately. 
@@ -70,6 +70,20 @@ and a message is shown. {p_end}
 cells for string variables have it. In other cells, such as an ID in a row you add by hand, choose the Text format before you type, or type an apostrophe first: {cmd:'0005}. 
 If Excel stored a number for a string variable or a string ID, the .do file has a note above the statement that begins with {cmd:Check}. {p_end}
 
+{marker review}{...}
+{pstd} {bf:Results of the review.} If a row needs no correction, the reviewer can type OK or UNABLE in the column to the left of the first CHECKLIST variable, in upper
+or lower case. OK means that the values were confirmed against the source record. UNABLE means that the source record could not be checked. {p_end}
+
+{phang2} - A row with an entry and no correction gets no replace statement. The .do file lists it in a comment, with the IDs, the assertion, the tag, the entry, and
+the CHECKLIST variables with their current values. {p_end}
+{phang2} - If the entry is anything else, it does not count as a review. The .do file reports it, and a message is shown. A correction in the same row is used. {p_end}
+{phang2} - If a row has a correction and also OK or UNABLE, they contradict each other. The replace statement is commented out with the reason. Remove one of the two from the
+workbook and run the program again, or remove the {bf:*} before the statement. {p_end}
+
+{pstd} The Results window and the top of the .do file show how many rows were corrected, confirmed (OK), could not be checked (UNABLE), and were
+not reviewed. Rows with another entry, or with a correction that is not used, are counted as {it:Needs attention}. These five numbers add up to all the rows that
+{cmd:assertlist} wrote. An observation that failed two assertions has two rows. Rows that you added by hand are counted separately. {p_end}
+
 {pstd} You can add your own columns, such as notes, to the right of the columns on a {it:fix} sheet. {cmd:assertlist_replace} ignores them. {p_end}
 
 {pstd} You can add a row to a {it:fix} sheet by hand. Fill in the {cmd:IDLIST} variables, the name of the variable and the correct value. 
@@ -77,7 +91,10 @@ If you leave the value type blank, {cmd:assertlist_replace} looks it up in {cmd:
 or the program cannot find the file or the variable, fill in the value type yourself for a string variable, such as {cmd:str10}. 
 Otherwise the replace statement will not have quotation marks. {p_end}
 
-{pstd} If a row has a corrected value but all of its {cmd:IDLIST} variables are blank, or the name of the variable is blank, the replace statement is commented out. {p_end}
+{pstd} If a row has a corrected value but all of its {cmd:IDLIST} variables are blank, or the name of the variable is blank, the replace statement is commented out. 
+The same happens if you specify {cmd:DATASET1} and it has no variable with that name. {p_end}
+
+{pstd} If every row of a {it:fix} sheet was deleted or emptied, the sheet is skipped. {p_end}
 
 {pstd} The dataset in memory is not changed. {p_end}
 	   
@@ -97,7 +114,7 @@ Otherwise the replace statement will not have quotation marks. {p_end}
 {pmore}	This option allows the user to specify the name of the .do file. If {cmd:DOfile} is not provided, the default name is {bf:replacement_commands}. 
 (You do not need to include the characters .do in the {cmd:DOfile} option.){p_end}
 {pmore}	{bf:If the .do file already exists, it is replaced,} including any lines that you edited, such as to settle a conflict. 
-To keep an edited file, specify a different name. If the workbook has no corrected values, no .do file is written and an older file 
+To keep an edited file, specify a different name. If the workbook has no corrected values and no results of a review, no .do file is written and an older file 
 with the same name is not changed. {p_end}
 {pmore} {it:*See {help assertlist_replace##note:NOTE} for additional information regarding {cmd:DOfile}.} {p_end}
 {marker date}
@@ -144,11 +161,20 @@ that begins with {cmd:Check}. Format the cell as text before you type. {p_end}
 {pstd} {bf:The same number typed as text in two ways.} If one cell has the text 25 and another has the text 25.0 for the same value, 
 they are listed as a conflict. {p_end}
 
+{pstd} {bf:The result of a review in one row and a correction in another.} If an observation failed two assertions, a value can be confirmed in one row and corrected in the
+other. The program does not notice this, and uses the correction. {p_end}
+
+{pstd} {bf:Workbooks from before assertlist 2.29} have no column for the result of a review. They can still be used. Rows without a correction are counted as not reviewed. {p_end}
+
 {pstd} {bf:Missing ID values.} The workbook does not show which missing value a numeric ID has, so the statement uses {cmd:missing()}. 
 If two rows differ only in that one ID is . and the other is .a, a correction for one of them changes both. {p_end}
 
 {pstd} {bf:Names of ID variables.} If an ID variable is named status, idlist, tif, num_vars, no_id, no_var, have_corrected_value or 
 make_corrections, {cmd:assertlist_replace} stops with return code 110. {p_end}
+
+{pstd} {bf:The name of an ID variable also cannot contain {cmd:_al_},} at the beginning or anywhere else, as in {it:child_al_no}. 
+{cmd:assertlist_replace} leaves such a variable out of the replace statements, so a correction can also change other rows, and there 
+is no message. Rename the variable before you run {help assertlist}. {p_end}
 
 {pstd} {bf:The same assertion with two tags.} If you use the same assertion twice on one sheet with different {cmd:TAG}s, the .do file 
 shows only one of the tags. {p_end}
@@ -173,8 +199,8 @@ the spreadsheet does not exist, even if it does. {p_end}
 {pstd} Open auto_fix.xlsx and type the correct values in the yellow cells of the sheet {it:checks_fix}: 22 for the AMC Concord and 4749 for the AMC Pacer. These commands do the 
 same thing. {p_end}
 {phang2}{cmd:. putexcel set auto_fix.xlsx, modify sheet(checks_fix)}{p_end}
-{phang2}{cmd:. putexcel J2 = 22}{p_end}
-{phang2}{cmd:. putexcel J3 = 4749}{p_end}
+{phang2}{cmd:. putexcel K2 = 22}{p_end}
+{phang2}{cmd:. putexcel K3 = 4749}{p_end}
 {phang2}{cmd:. putexcel close}{p_end}
 
 {pstd} Turn the corrections into a .do file. Read it, and then run it. {p_end}
@@ -185,6 +211,13 @@ same thing. {p_end}
 {pstd} Add notes to the top of the .do file {p_end}
 {phang2}{cmd:. assertlist_replace, excel(auto_fix) dofile(auto_corrections_notes) dataset1(auto_errors) dataset2(auto_corrected)}
 {cmd:reviewer(A. Reviewer) date(2026-12-22) comments(Compared with the original dataset)}{p_end}
+
+{pstd} If the price of the AMC Pacer had been right, the reviewer would have left K3 empty and typed OK in G3 {p_end}
+{phang2}{cmd:. putexcel set auto_fix.xlsx, modify sheet(checks_fix)}{p_end}
+{phang2}{cmd:. putexcel G3 = "OK"}{p_end}
+{phang2}{cmd:. putexcel K3 = ""}{p_end}
+{phang2}{cmd:. putexcel close}{p_end}
+{phang2}{cmd:. assertlist_replace, excel(auto_fix) dofile(auto_corrections_ok) dataset1(auto_errors) dataset2(auto_corrected)}{p_end}
 
 {marker names}{...}
 {title:Names used by the program}

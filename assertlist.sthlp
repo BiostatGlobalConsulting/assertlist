@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 2.28 22Dec2026}{...}
+{* *! version 2.30 26Dec2026}{...}
 {vieweralsosee "[D] assert" "mansection D assert"}{...}
 {viewerjumpto "Syntax" "assertlist##syntax"}{...}
 {viewerjumpto "Description" "assertlist##description"}{...}
@@ -261,15 +261,30 @@ in a row are changed to one. {p_end}
 {pmore2} 5. {bf:_al_assertion_syntax}: {it: Contains {cmd:exp} syntax.} {p_end}
 {pmore2} 6. {bf:_al_tag}:		{it:String provided in {help assertlist##tag:TAG}, if any.} {p_end}
 {pmore2} 7. {bf:LIST variables}:	{it: One column for each of the variables in {help assertlist##list:LIST}}.{p_end}
-{pmore2} 8. {bf:for each variable in {help assertlist##checklist:CHECKlist}:} {p_end}
+{pmore2} 8. {bf:_al_review_OK_or_UNABLE}: {it:Empty cell where a reviewer can record what they found if no correction is needed.} {p_end}
+{pmore2} 9. {bf:for each variable in {help assertlist##checklist:CHECKlist}:} {p_end}
 {pmore3} a. {bf:_al_var_#}:		{it:Variable name} {p_end}
 {pmore3} b. {bf:_al_var_type_#}:	{it:Variable type} {p_end}
 {pmore3} c. {bf:_al_original_var_#}:	{it:Original variable value} {p_end}
-{pmore3} d. {bf:_al_correct_var_#}:	{it:Blank cell highlighted yellow.  May be }
+{pmore3} d. {bf:_al_correct_var_#}:	{it:Blank cell, yellow if you specify {help assertlist##format:FORMAT}.  May be }
             {it: populated later by the data manager, with a correct value that }
 			{it: should update the dataset's current errant value.} {p_end}
 
 {pmore} You can add your own columns, such as notes, to the right of these columns. {p_end}
+
+{marker review}{...}
+{pmore} {bf:Recording the result of a review.} Each row of the sheet is one observation that failed one assertion, and has one cell in {bf:_al_review_OK_or_UNABLE}.
+Leave it empty if you type a correction. If no correction is needed, type one of these, in upper or lower case: {p_end}
+{pmore2} {bf:OK} - The values were confirmed against the source record. {p_end}
+{pmore2} {bf:UNABLE} - The source record could not be checked. {p_end}
+{pmore} An empty cell and no correction means that the row has not been reviewed. {help assertlist_replace##review:assertlist_replace} counts the entries and lists them as
+comments in the .do file. {cmd:assertlist} does not read them: a value that was confirmed is listed again the next time you check it. {p_end}
+
+{pmore} The program cannot make a dropdown list of the two entries. If you add one in Excel (Data Validation), it stays when {cmd:assertlist} adds more output to the sheet. {p_end}
+
+{pmore} {bf:The columns for CHECKlist variables are one column farther to the right than before version 2.29.} If a .do file of yours types corrections with {help putexcel},
+change the names of the cells, such as J2 to K2. If more output is added to a sheet that was made by an earlier version, the sheet keeps its columns and gets no
+column for the result of a review. {p_end}
 
 {pmore} {bf:Note: If the data manager fills in a correct value and the {cmd:assertlist_replace} program is run, the replace syntax is placed into a .do file for data cleaning purposes.} (See
 {help assertlist_replace}.) {p_end}
@@ -313,7 +328,8 @@ Dates are allowed in {bf:LIST} and {bf:CHECKlist}. {p_end}
 When {cmd:format} is specified the file will be formatted with text, color and width options making the spreadsheet easy for the user to read.  
 Leave {cmd:format} out if the file is large: the program runs faster and avoids Excel formatting errors. {p_end}
 
-{pmore} With {cmd:format} and {help assertlist##fix:FIX}, the yellow cells for string variables have Excel's text format, so a value such as 0005 keeps its zeros. {p_end}
+{pmore} With {cmd:format} and {help assertlist##fix:FIX}, the yellow cells for string variables have Excel's text format, so a value such as 0005 keeps its zeros.
+The cells for the result of a review are light blue. {p_end}
 
 {pmore2} {bf:NOTE: If a SHEET is formatted during a prior {help assertlist} run this formatting will not be undone.}
 {bf:If a later run sends output to an unformatted SHEET and specifies {it:format}, assertlist will {it:ADD} formatting to that sheet.} {p_end}
@@ -380,7 +396,14 @@ IDLISTs. Use the same {cmd:IDLIST} for every assertion that has {cmd:FIX}. {p_en
 {pstd} {bf:Names of ID variables.} If you will use {help assertlist_replace}, do not use an ID variable named status, idlist, tif, 
 num_vars, no_id, no_var, have_corrected_value or make_corrections. {p_end}
 
+{pstd} {bf:The name of an ID variable also cannot contain {cmd:_al_},} at the beginning or anywhere else, as in {it:child_al_no}. 
+{help assertlist_replace} leaves such a variable out of the replace statements, so a correction can also change other rows, and there 
+is no message. Rename the variable before you run {cmd:assertlist}. {p_end}
+
 {pstd} {bf:Quotation marks in TAG} are left out of the output. {p_end}
+
+{pstd} {bf:Long assertions and tags.} The summary sheet holds only the first 2,045 characters of an assertion or a {cmd:TAG}, and there is 
+no message. The sheet that lists the rows has all of it. {p_end}
 
 {pstd} {bf:Empty sheets.} If {cmd:SHEET} is the name of an empty sheet that is already in the workbook, {cmd:assertlist} stops with 
 return code 102. {p_end}
@@ -430,7 +453,7 @@ programs. {p_end}
 {pmore} {bf:Global macro:} {cmd:AL_SEQ} holds the sequence number of the most recent assertion. {p_end}
 
 {pmore} {bf:Mata objects,} only if you specify {help assertlist##format:FORMAT}: {cmd:al_b}, {cmd:bold_font}, {cmd:assertlist_header}, {cmd:format_width_#}, {cmd:format_hide_#}, 
-{cmd:format_highlight} and {cmd:format_highlight_text}. 
+{cmd:format_highlight}, {cmd:format_highlight_text} and {cmd:format_review}. 
 The object {cmd:al_b} holds the open Excel workbook and the others hold numbers for its fonts and formats. 
 The # is a number, and there may be several. {cmd:mata clear} removes them, along with your own Mata objects. {p_end}
 
