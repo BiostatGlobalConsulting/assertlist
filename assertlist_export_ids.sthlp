@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 1.11 22Dec2026}{...}
+{* *! version 1.12 26Dec2026}{...}
 {vieweralsosee "[D] assert" "mansection D assert"}{...}
 {viewerjumpto "Syntax" "assertlist_export_ids##syntax"}{...}
 {viewerjumpto "Description" "assertlist_export_ids##description"}{...}

@@ -1,4 +1,4 @@
-*! assertlist version 2.28 - Mary Kay Trimner & Dale Rhoda - 2026-12-22
+*! assertlist version 2.30 - Mary Kay Trimner & Dale Rhoda - 2026-12-26
 *******************************************************************************
 * Change log
 * 				Updated
@@ -107,6 +107,12 @@
 *											Before, the new results replaced a sheet with that name
 *											Row numbers and totals are correct in datasets with more than 16,777,216 rows
 *											Corrected a comment
+* 2026-12-25	2.29	Claude for D Rhoda	FIX sheets have a new column, _al_review_OK_or_UNABLE, where a reviewer can record what they
+*											found if no correction is needed. It is to the left of _al_var_1, so the columns for the
+*											CHECKLIST variables are one column farther to the right than before. Change any .do file
+*											that types corrections in these cells with putexcel. For example, J2 is now K2
+*											Sheets made by an earlier version keep their columns when more output is added
+* 2026-12-26	2.30	Claude for D Rhoda	A variable whose name only begins with _al_obs_number no longer stops the program
 *******************************************************************************
 *
 * Contact Dale Rhoda (Dale.Rhoda@biostatglobal.com) with comments & suggestions.
@@ -296,7 +302,7 @@ syntax [, KEEP(varlist) LIST(varlist) IDlist(varlist) CHECKlist(varlist) ///
 		noi di "`sheetmessage'"
 		* If IDLIST is not set, create var name _al_obs_number
 		*if "`idlist'" == ""  {
-			capture confirm variable _al_obs_number
+			capture confirm variable _al_obs_number, exact
 			if _rc==0 {
 				noi di as error "Assertlist error: This dataset already " ///
 								"contains a variable named _al_obs_number."
@@ -423,7 +429,7 @@ syntax [, KEEP(varlist) LIST(varlist) IDlist(varlist) CHECKlist(varlist) ///
 		foreach v in `varkeep' {
 			* Check to see if generated vars exist in vars that are kept
 			* If they do, user will need to rename vars and program will exit.
-			foreach l in `varcheck' {
+			foreach l in `varcheck' review_OK_or_UNABLE {
 				if "`v'"=="_al_`l'" {
 					noi di as error "Assertlist error: Variable `v' is " ///
 									"generated as a new variable in "    ///
@@ -596,8 +602,8 @@ syntax [, KEEP(varlist) LIST(varlist) IDlist(varlist) CHECKlist(varlist) ///
 				* check_sequence and num_var_checked
 				local elist
 				forvalues i = `estart'/`enum' {
-					* Exclude _al_assertion_syntax and _al_tag
-					if !inlist("`=word("`e'",`i')'","_al_assertion_syntax","_al_tag") local elist `elist' `=word("`e'",`i')'
+					* Exclude _al_assertion_syntax, _al_tag and the column for the result of a review
+					if !inlist("`=word("`e'",`i')'","_al_assertion_syntax","_al_tag","_al_review_OK_or_UNABLE") local elist `elist' `=word("`e'",`i')'
 				}
 									
 				if "`idandkeeplist'"!="`elist'" {
@@ -818,9 +824,18 @@ syntax, EXCEL(string asis) SHEET(string asis) IDlist(varlist) CHECKlist(varlist)
 			if !`: list checkvar in idandkeep' drop `checkvar'
 		}
 			
+		* Create one empty column where the reviewer can record what they found if no correction
+		* is needed. Sheets made before version 2.29 do not have it, and their columns stay as they are
+		local review
+		if `sheetexists' == 0 | strpos(" `orgvarlist' "," _al_review_OK_or_UNABLE ") > 0 {
+			local review _al_review_OK_or_UNABLE
+			gen `review' = ""
+		}
+		else noi di as text "Sheet `sheet' was made by an earlier version of assertlist. It has no column for the result of a review, and none is added."
+		
 		* Order variables
 		order _al_check_sequence _al_num_var_checked ///
-			`idlist' _al_assertion_syntax _al_tag `keep' `p' 
+			`idlist' _al_assertion_syntax _al_tag `keep' `review' `p' 
 		
 		times_to_text
 		
@@ -861,10 +876,10 @@ syntax, EXCEL(string asis) SHEET(string asis) IDlist(varlist) CHECKlist(varlist)
 		* Format the spreadsheet
 
 		* Identify which columns will be highlighted
-		* A variable that is in both IDLIST and LIST has only one column
-		local idandkeep `idlist' `keep'
-		local idandkeep : list uniq idandkeep
-		local hi `=`=wordcount("`idandkeep'")' + 8'
+		* The first one is the column of _al_correct_var_1
+		unab columns : _all
+		local firstcorrect _al_correct_var_1
+		local hi : list posof "`firstcorrect'" in columns
 		
 		* Format Fix Sheet
 		if "`format'" != "" format_sheet, excel(`excel') sheet(`sheet') highlight(`hi')
@@ -999,11 +1014,13 @@ program define format_sheet
 		local r_v=`=r(N)'
 		
 		* On a FIX sheet, do not format columns that the user added on the right
+		local review 0
 		if "`highlight'" != "0" {
 			local i 0
 			foreach v of varlist * {
 				local ++i
 				if substr(`v'[1],1,4) == "_al_" local m_v `i'
+				if `v'[1] == "_al_review_OK_or_UNABLE" local review `i'
 			}
 		}
 				
@@ -1073,6 +1090,15 @@ program define format_sheet
 			
 				mata: al_b.set_fmtid((1,`r_v'),`=`v'-2',format_hide_`v')
 			}
+		}
+		
+		* The cells for the result of a review are light blue
+		if `review' > 0 {
+			mata format_review = al_b.add_fmtid()
+			mata: al_b.fmtid_set_fill_pattern(format_review, "solid","lightblue")
+			mata: al_b.fmtid_set_text_wrap(format_review, "on")
+			mata: al_b.fmtid_set_horizontal_align(format_review, "left")
+			mata: al_b.set_fmtid((2,`r_v'),`review',format_review)
 		}
 		
 		* Hide columns the user does not need when SIMPLIFY is specified

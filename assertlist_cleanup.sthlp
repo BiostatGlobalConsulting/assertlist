@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 1.23 22Dec2026}{...}
+{* *! version 1.25 26Dec2026}{...}
 {vieweralsosee "[D] assert" "mansection D assert"}{...}
 {viewerjumpto "Syntax" "assertlist_cleanup##syntax"}{...}
 {viewerjumpto "Description" "assertlist_cleanup##description"}{...}
@@ -74,7 +74,8 @@ they keep their names. {p_end}
 original {cmd:assertlist} command. Rows with the same values are sorted by row number in the dataset and then by assertion. If {cmd:IDLIST} was not specified, the tab is sorted by row
 number. {p_end}
 
-{pmore} With {cmd:IDSORT}, the values of {cmd:LIST} and {cmd:CHECKLIST} variables are written as text, even if they are numbers. {p_end}
+{pmore} With {cmd:IDSORT}, the values of {cmd:LIST} and {cmd:CHECKLIST} variables are written as text, even if they are numbers. 
+The same happens to dates and numbers in columns that you added, such as the date of a phone call. They stay in the right rows. {p_end}
 
 {marker format}
 {pstd} {bf:FORMAT} - {cmd:assertlist_cleanup} defaults to unformatted columns. 
@@ -134,7 +135,8 @@ In files cleaned before version 1.21, {it:Assertion Syntax} is named {it:Asserti
 {pmore2} 3. {bf:_al_assertion_syntax}:	--->	{it: Assertion Syntax} {p_end}
 {pmore2} 4. {bf:_al_tag}:		--->	{it:User Specified Additional Information} {p_end}
 {pmore2} 5. {bf:_al_obs_number}:	--->	{it:Observation Number in Dataset} {p_end}
-{pmore2} 6. {bf:for each variable in {help assertlist##checklist:CHECKlist}:} {p_end}
+{pmore2} 6. {bf:_al_review_OK_or_UNABLE}:	--->	{it:If Not Corrected: OK = Matches Source Record, UNABLE = Could Not Check Record} {p_end}
+{pmore2} 7. {bf:for each variable in {help assertlist##checklist:CHECKlist}:} {p_end}
 {pmore2} {bf:NOTE:# will be 1 up to `_al_num_var_checked' for that assertion}{p_end}
 {pmore3} a. {bf:_al_var_#}:		--->	{it:Name of Variable # Checked in Assertion} {p_end}
 {pmore3} b. {bf:_al_var_type_#}:	--->	{it:Value type of Variable #} {p_end}
@@ -200,7 +202,8 @@ corrections. {p_end}
 {title:Names used by the program}
 
 {pstd} If you specify {help assertlist_cleanup##format:FORMAT}, {cmd:assertlist_cleanup} leaves these Mata objects behind when it ends: 
-{cmd:al_b}, {cmd:bold_font}, {cmd:assertlist_header}, {cmd:format_width_#}, {cmd:format_hide_#}, {cmd:format_highlight} and {cmd:format_highlight_text}. 
+{cmd:al_b}, {cmd:bold_font}, {cmd:assertlist_header}, {cmd:format_width_#}, {cmd:format_hide_#}, {cmd:format_highlight}, {cmd:format_highlight_text}
+and {cmd:format_review}. 
 The object {cmd:al_b} holds the open Excel workbook and the others hold numbers for its fonts and formats. 
 If you have Mata objects with these names, they are replaced. The # is a number, and there may be several. {cmd:mata clear} removes them, along with your own Mata objects. The 
 program does not use any global macros. {p_end}

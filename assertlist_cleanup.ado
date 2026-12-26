@@ -1,4 +1,4 @@
-*! assertlist_cleanup version 1.23 - Biostat Global Consulting - 2026-12-22
+*! assertlist_cleanup version 1.25 - Biostat Global Consulting - 2026-12-26
 
 * This program can be used after assertlist to cleanup the column
 * names and make them more user friendly
@@ -78,6 +78,13 @@
 * 2026-12-22	1.23	Claude for D Rhoda	IDSORT keeps every digit of numeric IDs. Before, an ID such as 1.1 stored as float
 *										changed slightly, so assertlist_replace could not find the row
 *										Corrected a comment
+* 2026-12-25	1.24	Claude for D Rhoda	FIX sheets made by assertlist 2.29 have a column for the result of a review
+*										Give it a title that shows the two entries, and make its cells light blue with FORMAT
+* 2026-12-26	1.25	Claude for D Rhoda	If Excel stored a number or a date for a string variable, FORMAT and IDSORT leave it as it is, so
+*										assertlist_replace still notices it. Before, it became text and was used without a warning.
+*										The same for a number in a string ID, in a row added by hand
+*										A sheet that has no rows, because someone deleted or emptied them, is not changed. Before, it
+*										stopped the program
 *******************************************************************************
 *
 * Contact Dale Rhoda (Dale.Rhoda@biostatglobal.com) with comments & suggestions.
@@ -135,6 +142,7 @@ program define assertlist_cleanup
 			local passthrough 0
 			local hide 0
 			local highlight
+			local review
 			
 			* Bring in the sheet
 			capture import excel using "`excel'.xlsx", describe
@@ -158,6 +166,17 @@ program define assertlist_cleanup
 				}
 				if `ours' == 0 {
 					noi di as text "Sheet `sheet' was not made by assertlist, so it is not changed."
+					continue
+				}
+				
+				* If every row was deleted or emptied, there is nothing to do
+				local filled 0
+				foreach v of varlist * {
+					qui count if !missing(`v')
+					if r(N) > 0 local filled 1
+				}
+				if `filled' == 0 {
+					noi di as text "Sheet `sheet' has no rows, so it is not changed."
 					continue
 				}
 				
@@ -206,6 +225,7 @@ program define assertlist_cleanup
 				foreach v of varlist * {
 					
 					if "`v'" == "_al_correct_var_1" local highlight highlight(`n')
+					if "`v'" == "_al_review_OK_or_UNABLE" local review review(`n')
 					if substr("`v'",1,4) == "_al_" local lastcolumn `n'
 					
 					* Rename all the variables
@@ -222,7 +242,7 @@ program define assertlist_cleanup
 			
 			* Format header row for each tab
 			if "`format'" != "" assertlist_cleanup_format_header, excel(`excel') sheet(`sheet') ///
-				passthrough(`passthrough') hide(`hide') `simplify' `highlight' lastcolumn(`lastcolumn')
+				passthrough(`passthrough') hide(`hide') `simplify' `highlight' `review' lastcolumn(`lastcolumn')
 		}
 	}
 
@@ -264,6 +284,7 @@ program define assertlist_cleanup_names
 			if strpos("`label'","Name of Variable ")==1								local name var_`=word("`label'",4)'
 			if strpos("`label'","Value type of Variable ")==1						local name var_type_`=word("`label'",5)'
 			if strpos("`label'","Current Value of Variable ")==1					local name original_var_`=word("`label'",5)'
+			if strpos("`label'","If Not Corrected: ")==1							local name review_OK_or_UNABLE
 			if strpos("`label'","Blank Space for User ")==1							local name correct_var_`=word("`label'",-1)'
 			if "`label'"=="List of Variables Used to Identify Line in Assertion"	local name idlist
 			if "`label'"=="Number of Assertions Line Failed"						local name number_assertions_failed
@@ -314,6 +335,31 @@ program define assertlist_cleanup_idsort
 		}
 		frame drop `typed'
 				
+		* The sheet will be written as text. Set aside the numbers and dates that Excel stored for a
+		* string variable or a string ID, to put them back after the rows are sorted
+		local keepcols
+		local keeptypes
+		local keepvars
+		if lower(substr("`sheet'",-4,.)) == "_fix" {
+			local beforeassertion 1
+			local col 0
+			foreach v of varlist * {
+				local ++col
+				if "`v'" == "_al_assertion_syntax" local beforeassertion 0
+				local typevar
+				if substr("`v'",1,16) == "_al_correct_var_" local typevar = subinstr("`v'","_al_correct_var_","_al_var_type_",1)
+				else if `beforeassertion' == 1 & substr("`v'",1,4) != "_al_" & `: list v in textcols' local typevar ID
+				if "`typevar'" == "" continue
+				tempvar number`col' kind`col'
+				gen double `number`col'' = .
+				gen str1 `kind`col'' = ""
+				local keepcols `keepcols' `col'
+				local keeptypes `keeptypes' `typevar'
+				local keepvars `keepvars' `number`col'' `kind`col''
+			}
+			if "`keepcols'" != "" mata: assertlist_cleanup_keep("`excel'.xlsx", "`sheet'", "`keepcols'", "`keeptypes'", "`keepvars'")
+		}
+		
 		* Determine the number of words in previous IDlist
 		* Need to subtract 1 as _al_assertion_syntax is included in list
 		local enum = `= wordcount("`e'") - 1'
@@ -334,10 +380,20 @@ program define assertlist_cleanup_idsort
 		gen byte `added' = missing(_al_check_sequence)
 		sort `added' `elist' _al_obs_number _al_check_sequence
 		drop `added'
+		if "`keepcols'" != "" {
+			tempname kept
+			frame put `keepvars', into(`kept')
+			drop `keepvars'
+		}
 		
 		* Export the new sorted data
 		export excel using "`excel'.xlsx", sheet("`sheet'") sheetmodify ///
 					firstrow(var) nolabel datestring("%tdDD/Mon/CCYY") keepcellfmt
+		
+		if "`keepcols'" != "" {
+			frame `kept': mata: assertlist_cleanup_putback("`excel'.xlsx", "`sheet'", "`keepcols'", "`keepvars'")
+			frame drop `kept'
+		}
 				
 	}
 end
@@ -393,6 +449,11 @@ syntax  , EXCEL(string asis) SHEET(string asis) N(int) MAX(int) VAR(varlist) ///
 		if "`v'"=="_al_checklist"		local header Variables Provided in CHECKLIST Option
 
 		if "`v'"=="_al_num_var_checked"	local header Number of Variables Checked in Assertion
+		* Stata keeps 80 characters of a column name that is not a valid variable name, so this has fewer
+		if "`v'"=="_al_review_OK_or_UNABLE" {
+			local header If Not Corrected: OK = Matches Source Record, UNABLE = Could Not Check Record
+			local m`n'1 20
+		}
 				
 		if `max'!=0 {
 			forvalues i = 1/`max' {
@@ -436,7 +497,7 @@ end
 
 program define assertlist_cleanup_format_header
 
-	syntax , EXCEL(string asis) SHEET(string asis) PASSTHROUGH(string asis) HIDE(string asis) [SIMPLIFY HIGHLIGHT(integer 0) LASTCOLUMN(integer 0)]
+	syntax , EXCEL(string asis) SHEET(string asis) PASSTHROUGH(string asis) HIDE(string asis) [SIMPLIFY HIGHLIGHT(integer 0) REVIEW(integer 0) LASTCOLUMN(integer 0)]
 	
 	* Format the width of each column
 	* use mata to populate table formatting
@@ -514,9 +575,19 @@ program define assertlist_cleanup_format_header
 			forvalues v = `highlight'(4)`m_v' {
 				mata: al_b.set_fmtid((2,`=`r_v'+1'),`v', format_highlight)
 				mata: assertlist_cleanup_textcells(al_b, 2, `v', format_highlight_text)
+				mata: assertlist_cleanup_datecells(al_b, `v')
 			}
 		}
 	
+		* The cells for the result of a review are light blue
+		if `review' > 0 {
+			mata format_review = al_b.add_fmtid()
+			mata: al_b.fmtid_set_fill_pattern(format_review, "solid","lightblue")
+			mata: al_b.fmtid_set_text_wrap(format_review, "on")
+			mata: al_b.fmtid_set_horizontal_align(format_review, "left")
+			mata: al_b.set_fmtid((2,`=`r_v'+1'),`review',format_review)
+		}
+		
 		foreach l in `=substr("`hide'",3,.)' {	
 			mata format_hide_`l' = al_b.add_fmtid()
 			mata: al_b.fmtid_set_column_width(format_hide_`l',`l',`l',0)
@@ -593,7 +664,7 @@ mata:
 void assertlist_cleanup_dates(string scalar file, string scalar sheet, real scalar rows, real scalar cols)
 {
 	class xl scalar		b
-	string colvector	type, shown
+	string colvector	type, shown, vartype
 	string scalar		header
 	real colvector		number
 	real scalar			i, j, x
@@ -611,7 +682,11 @@ void assertlist_cleanup_dates(string scalar file, string scalar sheet, real scal
 		// number as a number. get_cell_type() knows only the date formats that are built into Excel
 		// With set dp comma, a number such as 1.5 is shown as 1,5
 		shown = st_sdata(., j)
+		// The type of the variable is two columns to the left. Leave a date that was typed for a string
+		// variable, so assertlist_replace notices it. The type is empty in a row added by hand
+		vartype = substr(st_sdata(., j-2), 1, 3)
 		for (i = 1; i < rows; i++) {
+			if (vartype[i] == "str" | vartype[i] == "") continue
 			if (type[i] == "string" | number[i] >= . | shown[i] == "" | strtoreal(subinstr(shown[i], ",", ".")) < .) continue
 			// Excel counts days from 31dec1899 and has a day 29feb1900 that did not exist
 			x = round((number[i] - 21916 + (number[i] < 60)) * 86400000)
@@ -694,5 +769,113 @@ void assertlist_cleanup_numbers(string scalar fromframe, string scalar name)
 	x = st_data(., name)
 	st_framecurrent(current)
 	st_store(., name, x)
+}
+end
+
+********************************************************************************
+********************************************************************************
+******		Keep numbers and dates that were typed where text belongs	   *****
+********************************************************************************
+********************************************************************************
+* assertlist_replace warns about a number, and refuses a date, that Excel stored for a string
+* variable. That is possible only if the cell still holds the number or the date.
+* Kinds: n number, d date, t date and time, h time without a date
+version 16
+mata:
+string scalar assertlist_cleanup_kind(string scalar type, real scalar x, string scalar shown)
+{
+	if (type == "string" | x >= . | shown == "") return("")
+	// With set dp comma, a number such as 1.5 is shown as 1,5
+	if (strtoreal(subinstr(shown, ",", ".")) < .) return("n")
+	if (x < 1) return("h")
+	return(x == floor(x) ? "d" : "t")
+}
+
+string scalar assertlist_cleanup_dateformat(string scalar kind)
+{
+	if (kind == "d") return("dd/mmm/yyyy")
+	return(kind == "t" ? "dd/mmm/yyyy hh:mm:ss" : "hh:mm:ss")
+}
+
+// COLS are columns of the sheet. TYPES has the variable with the type of the corrected value, or ID.
+// VARS has two variables for each column, for the number and its kind. The data in memory are the sheet as text
+void assertlist_cleanup_keep(string scalar file, string scalar sheet, string scalar cols, string scalar types, string scalar vars)
+{
+	class xl scalar		b
+	real rowvector		col
+	string rowvector	typevar, var
+	string colvector	type, shown, vartype
+	string scalar		kind
+	real colvector		x
+	real scalar			i, k
+
+	col = strtoreal(tokens(cols))
+	typevar = tokens(types)
+	var = tokens(vars)
+	b = xl()
+	b.load_book(file)
+	b.set_sheet(sheet)
+	for (k = 1; k <= cols(col); k++) {
+		type = b.get_cell_type((2, st_nobs()+1), col[k])
+		x = b.get_number((2, st_nobs()+1), col[k])
+		shown = st_sdata(., col[k])
+		vartype = typevar[k] == "ID" ? J(st_nobs(), 1, "str") : substr(st_sdata(., typevar[k]), 1, 3)
+		for (i = 1; i <= st_nobs(); i++) {
+			if (vartype[i] != "str" & vartype[i] != "") continue
+			kind = assertlist_cleanup_kind(type[i], x[i], shown[i])
+			if (kind == "" | (typevar[k] == "ID" & kind != "n")) continue
+			st_store(i, var[2*k-1], x[i])
+			st_sstore(i, var[2*k], kind)
+		}
+	}
+	b.close_book()
+}
+
+// The data in memory have only VARS, in the new order of the rows
+void assertlist_cleanup_putback(string scalar file, string scalar sheet, string scalar cols, string scalar vars)
+{
+	class xl scalar		b
+	real rowvector		col
+	string rowvector	var
+	string scalar		kind
+	real scalar			i, k
+
+	col = strtoreal(tokens(cols))
+	var = tokens(vars)
+	b = xl()
+	b.load_book(file)
+	b.set_mode("open")
+	b.set_sheet(sheet)
+	// Without this, the cell loses its color
+	b.set_keep_cell_format("on")
+	for (k = 1; k <= cols(col); k++) {
+		for (i = 1; i <= st_nobs(); i++) {
+			kind = st_sdata(i, var[2*k])
+			if (kind == "") continue
+			b.put_number(i+1, col[k], st_data(i, var[2*k-1]))
+			// The cell may have the format of the row that was there before
+			b.set_number_format(i+1, col[k], kind == "n" ? "text" : assertlist_cleanup_dateformat(kind))
+		}
+	}
+	b.close_book()
+}
+
+// FORMAT gives every cell for a correction a new format. Without a date format, a date is only a number
+void assertlist_cleanup_datecells(class xl scalar b, real scalar col)
+{
+	string colvector	type, shown, vartype
+	string scalar		kind
+	real colvector		x
+	real scalar			i
+
+	type = b.get_cell_type((2, st_nobs()+1), col)
+	x = b.get_number((2, st_nobs()+1), col)
+	shown = st_sdata(., col)
+	vartype = substr(st_sdata(., col-2), 1, 3)
+	for (i = 1; i <= st_nobs(); i++) {
+		if (vartype[i] != "str" & vartype[i] != "") continue
+		kind = assertlist_cleanup_kind(type[i], x[i], shown[i])
+		if (kind != "" & kind != "n") b.set_number_format(i+1, col, assertlist_cleanup_dateformat(kind))
+	}
 }
 end

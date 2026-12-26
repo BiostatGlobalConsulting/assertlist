@@ -1,6 +1,6 @@
 # assertlist
 
-Stata commands for data cleaning. `assertlist` lists the observations that contradict an assertion, on the screen or in an Excel workbook where someone can type corrections.
+Stata commands for data cleaning. `assertlist` lists the observations that contradict an assertion, on the screen or in an Excel workbook where someone can type corrections. If a value turns out to be right, the reviewer can record that in the workbook, too.
 
 | Command | What it does |
 |---|---|

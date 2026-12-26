@@ -1,4 +1,4 @@
-*! assertlist_export_ids version 1.11 - Biostat Global Consulting - 2026-12-22
+*! assertlist_export_ids version 1.12 - Biostat Global Consulting - 2026-12-26
 
 * This program can be used after assertlist or assertlist_cleanup to grab the list of IDs
 * that failed all assertions in a spreadsheet and export to single tab.
@@ -45,6 +45,8 @@
 *										Reads the new column name Assertion Syntax as well as Assertion Syntax That Failed
 * 2026-12-22	1.10	Claude for D Rhoda	Column names are written all at once
 * 2026-12-22	1.11	Claude for D Rhoda	Corrected a comment
+* 2026-12-26	1.12	Claude for D Rhoda	A sheet that has no rows, because someone deleted or emptied them, is skipped. Before, it
+*										stopped the program
 *******************************************************************************
 *
 * Contact Dale Rhoda (Dale.Rhoda@biostatglobal.com) with comments & suggestions.
@@ -137,8 +139,6 @@ program define assertlist_export_ids
 						noi di as text "Sheet `sheet' was not made by assertlist, so it is skipped."
 						continue
 					}
-					local clean `cleansheet'
-					local ++sheetcount
 					
 					capture drop _al_num_var_checked
 						
@@ -153,6 +153,12 @@ program define assertlist_export_ids
 					
 					* Drop blank rows
 					drop if missing(_al_obs_number)
+					if _N == 0 {
+						noi di as text "Sheet `sheet' has no rows, so it is skipped."
+						continue
+					}
+					local clean `cleansheet'
+					local ++sheetcount
 						
 					tempfile data
 					save `data', replace
