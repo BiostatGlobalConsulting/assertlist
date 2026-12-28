@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 2.30 26Dec2026}{...}
+{* *! version 2.31 28Dec2026}{...}
 {vieweralsosee "[D] assert" "mansection D assert"}{...}
 {viewerjumpto "Syntax" "assertlist##syntax"}{...}
 {viewerjumpto "Description" "assertlist##description"}{...}
@@ -26,6 +26,7 @@
 		  {it:{help assertlist##checklist:CHECKlist}}(varlist)
 		  {it:{help assertlist##format:FORMAT}}
 		  {it:{help assertlist##simplify:SIMPLIFY}}
+          {it:{help assertlist##reviewed:REVIEWED}}(string)
  ] {p_end}
 
 {synoptline}
@@ -194,6 +195,8 @@ your .do file, such as {cmd:capture erase checks.xlsx}. Do not do this after som
 {pmore2} 9. {bf:_al_idlist}:		{it: Variables provided in {help assertlist##idlist:IDlist}, if any.} {p_end}
 {pmore2} 10. {bf:_al_list}:		{it: Variables provided in {help assertlist##list:LIST}, if any.} {p_end}
 {pmore2} 11. {bf:_al_checklist}:		{it: Variables provided in {help assertlist##checklist:CHECKlist}, if any.} {p_end}
+{pmore2} 12. {bf:_al_number_reviewed}:	{it: Of the observations in _al_number_failed, the number that are not listed because they were reviewed earlier. }
+{it:The sheet has this column only if you specify {help assertlist##reviewed:REVIEWED}.} {p_end}
 {pmore} 
 
 {marker sheet}
@@ -240,6 +243,10 @@ in a row are changed to one. {p_end}
        description of what you tested and why.)
 	   {p_end}
 
+{pmore} {bf:TAG} is optional, but we encourage you to include one with every assertion. A person who reviews the output can understand {it:Child is older than 59 months} more 
+easily than {cmd:age_months <= 59 | missing(age_months)}. If you leave {bf:TAG} out, the reviewer sees only the syntax of the assertion, also on the sheet that
+{help assertlist_export_ids} makes. {p_end}
+
 {pmore} {bf:NOTE: Do {it:NOT} put double quotes around tag text.} {p_end}
 
 {marker fix}
@@ -270,7 +277,8 @@ in a row are changed to one. {p_end}
             {it: populated later by the data manager, with a correct value that }
 			{it: should update the dataset's current errant value.} {p_end}
 
-{pmore} You can add your own columns, such as notes, to the right of these columns. {p_end}
+{pmore} You can add your own columns to the right of these columns. If one of them is named {bf:Note} or {bf:Notes}, in upper or lower case, {help assertlist_replace}
+puts the notes in the .do file as comments. {help assertlist_cleanup} adds a column named {bf:Note} if there is none. {p_end}
 
 {marker review}{...}
 {pmore} {bf:Recording the result of a review.} Each row of the sheet is one observation that failed one assertion, and has one cell in {bf:_al_review_OK_or_UNABLE}.
@@ -278,7 +286,7 @@ Leave it empty if you type a correction. If no correction is needed, type one of
 {pmore2} {bf:OK} - The values were confirmed against the source record. {p_end}
 {pmore2} {bf:UNABLE} - The source record could not be checked. {p_end}
 {pmore} An empty cell and no correction means that the row has not been reviewed. {help assertlist_replace##review:assertlist_replace} counts the entries and lists them as
-comments in the .do file. {cmd:assertlist} does not read them: a value that was confirmed is listed again the next time you check it. {p_end}
+comments in the .do file. The next time you check the data, {cmd:assertlist} lists these rows again, unless you specify {help assertlist##reviewed:REVIEWED}. {p_end}
 
 {pmore} The program cannot make a dropdown list of the two entries. If you add one in Excel (Data Validation), it stays when {cmd:assertlist} adds more output to the sheet. {p_end}
 
@@ -341,6 +349,36 @@ _al_note1, _al_idlist, _al_list and _al_checklist. {p_end}
 {pmore} {bf:SIMPLIFY} has an effect only when {help assertlist##format:FORMAT} is also specified. 
 The columns are hidden, not deleted. To see them, unhide the columns in Excel. {p_end}
 
+{dlgtab:Leave Out Rows That Were Reviewed Earlier}
+{marker reviewed}
+{pstd} {bf:REVIEWED} - Names of one or more workbooks that {cmd:assertlist} made earlier with {help assertlist##fix:FIX}. An observation that was marked OK or UNABLE
+there is not listed again if nothing has changed. This helps if you receive a dataset more than once, with some new or corrected rows each time. {p_end}
+
+{pmore} {bf:An observation is left out if} a {it:_fix} sheet in one of the workbooks has a row where all of these are true: {p_end}
+{pmore2} 1. The {help assertlist##review:result of the review} is OK or UNABLE, and no corrected value was typed. {p_end}
+{pmore2} 2. The assertion is the same text, including {cmd:if} and {cmd:in}. {p_end}
+{pmore2} 3. The {help assertlist##idlist:IDlist} has the same variables, and they have the same values. {p_end}
+{pmore2} 4. The {help assertlist##checklist:CHECKlist} variables on that row have the same values as now. So do the {help assertlist##list:LIST} variables that are in the assertion. {p_end}
+
+{pmore} If anything is different, the observation is listed again. The number of the row, the {cmd:TAG} and the name of the sheet do not matter. {p_end}
+
+{pmore} The program shows how many observations it left out, and writes the number on the {help assertlist##assertlist_summary:Assertlist_Summary} sheet, in
+{bf:_al_number_reviewed}. These observations still contradict the assertion, so they are also counted in {bf:_al_number_failed}: passed plus failed equals the total, and failed
+minus reviewed is the number that are listed. If every observation that failed was reviewed earlier, no sheet is made for them. {p_end}
+
+{pmore} {bf:Name every workbook that has reviews.} Observations that are left out of the new workbook are not in it. If you name only that workbook the next time, they are
+listed again. Put a space between the names, and quotation marks around a name that has spaces: {cmd:reviewed("round 1" round2)}. The order does not matter. {p_end}
+
+{pmore} {bf:Put every variable of the assertion in CHECKlist or LIST.} The workbook has the values of those variables only. If another variable in the assertion changes, the program
+cannot notice it. {p_end}
+
+{pmore} {bf:How values are compared.} Text must be exactly the same, and so must whole numbers. In numbers with decimals, a difference that comes only from the way the number is stored
+does not count, such as 0.1 stored as float in one dataset and as double in the next. An empty cell matches any missing value. {p_end}
+
+{pmore} {cmd:REVIEWED} needs {help assertlist##idlist:IDlist}. Observations that have the same {cmd:IDlist} values as another observation in the dataset are always listed. {p_end}
+
+{pmore} The workbooks may have been through {help assertlist_cleanup}. They are not changed. {cmd:REVIEWED} works with or without {cmd:FIX} and {cmd:EXCEL}. {p_end}
+
 {hline}
 
 {pstd} {cmd:assertlist} stops with an error in these cases: {p_end}
@@ -363,14 +401,15 @@ The columns are hidden, not deleted. To see them, unhide the columns in Excel. {
 {pmore2} 8. {help assertlist##sheet:SHEET} already exists and has a different {help assertlist##idlist:IDlist}, or, 
             with {help assertlist##fix:FIX}, a different {help assertlist##list:LIST}. {p_end}
 {pmore2} 9. You added columns to a {help assertlist##fix:FIX} sheet, and the new {help assertlist##checklist:CHECKlist} would need their space. {p_end}
+{pmore2} 10. A workbook in {help assertlist##reviewed:REVIEWED} does not exist, or {help assertlist##idlist:IDlist} is not specified with {cmd:REVIEWED}. {p_end}
+{pmore2} 11. {help assertlist##exp:exp} or {cmd:if} uses {help assertlist##limitations:returned results}: {cmd:r()}, {cmd:e()} or {cmd:s()}. {p_end}
 
 {marker limitations}{...}
 {title:Limitations}
 
 {pstd} {bf:Assertions are about variables, not returned results.} {cmd:assertlist} checks assertions about the variables in the dataset. 
-It is not meant for assertions that use results returned by another command, such as {cmd:r(mean)} or {cmd:e(sample)}, in {it:exp} or in 
-{cmd:if}. {cmd:assertlist} runs other commands before it evaluates the assertion, so those results may have changed or may be gone. The 
-wrong rows can be listed, or every row can pass, and there is no error message. {p_end}
+It stops with return code 99 if {it:exp} or {cmd:if} uses results returned by another command: {cmd:r()}, such as {cmd:r(mean)}, {cmd:e()}, such as 
+{cmd:e(sample)}, or {cmd:s()}. {cmd:assertlist} runs other commands before it evaluates the assertion, so those results may have changed or may be gone. {p_end}
 
 {pstd} If a limit comes from a returned result, save it first and use the saved value: {p_end}
 {phang2}{cmd:. summarize price}{p_end}
@@ -444,6 +483,13 @@ programs. {p_end}
 {phang2}{cmd:. assertlist_cleanup, excel(auto_checks) name(auto_checks_clean) format idsort}{p_end}
 
 {pstd} After someone types the correct values in the yellow cells, {help assertlist_replace##examples:assertlist_replace} turns them into a .do file. {p_end}
+
+{pstd} {bf:6. Leave out rows that were reviewed earlier.} Mark the first car on the sheet {it:sizes_fix} as OK. The commands do what a reviewer does in Excel. Then check the data
+again, and send the output to a new workbook. The car is not listed. {p_end}
+{phang2}{cmd:. putexcel set auto_checks.xlsx, modify sheet(sizes_fix)}{p_end}
+{phang2}{cmd:. putexcel G2 = "OK"}{p_end}
+{phang2}{cmd:. putexcel close}{p_end}
+{phang2}{cmd:. assertlist headroom <= 3 if length <= 180, excel(auto_checks_2) sheet(sizes) fix format idlist(make) checklist(headroom length) reviewed(auto_checks)}{p_end}
 
 {marker names}{...}
 {title:Names used by the program}

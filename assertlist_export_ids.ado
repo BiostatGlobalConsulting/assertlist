@@ -1,4 +1,4 @@
-*! assertlist_export_ids version 1.12 - Biostat Global Consulting - 2026-12-26
+*! assertlist_export_ids version 1.13 - Biostat Global Consulting - 2026-12-28
 
 * This program can be used after assertlist or assertlist_cleanup to grab the list of IDs
 * that failed all assertions in a spreadsheet and export to single tab.
@@ -47,6 +47,7 @@
 * 2026-12-22	1.11	Claude for D Rhoda	Corrected a comment
 * 2026-12-26	1.12	Claude for D Rhoda	A sheet that has no rows, because someone deleted or emptied them, is skipped. Before, it
 *										stopped the program
+* 2026-12-28	1.13	Claude for D Rhoda	New option LISTSHEET puts the name of the sheet, in square brackets, after the tag or syntax
 *******************************************************************************
 *
 * Contact Dale Rhoda (Dale.Rhoda@biostatglobal.com) with comments & suggestions.
@@ -54,7 +55,7 @@
 program define assertlist_export_ids
 
 	version 16
-	syntax  , EXCEL(string asis) [FORMAT]
+	syntax  , EXCEL(string asis) [FORMAT LISTSHEET]
 
 	* Put the user's data back in memory when the program ends
 	preserve
@@ -93,6 +94,7 @@ program define assertlist_export_ids
 			local clean 0
 			local idvars
 			local textids
+			tempvar sheetname
 
 			forvalues b = 1/`f' {
 								
@@ -179,6 +181,7 @@ program define assertlist_export_ids
 				
 						gen _al_idlist = "`idlist'"	
 						replace _al_idlist = "_al_obs_number" if missing(_al_idlist)
+						if "`listsheet'" != "" gen `sheetname' = "`sheet'"
 						duplicates drop
 				
 						local ++datacount 
@@ -207,6 +210,12 @@ program define assertlist_export_ids
 			* replace tag value
 			replace _al_tag = _al_check_sequence + " : " + _al_tag if !missing(_al_tag)
 			replace _al_tag = _al_check_sequence + " : " + _al_assertion_syntax if missing(_al_tag)
+			
+			* add the name of the sheet. A sheet name cannot have square brackets, so the last pair is always the sheet
+			if "`listsheet'" != "" {
+				replace _al_tag = _al_tag + " [" + `sheetname' + "]"
+				drop `sheetname'
+			}
 			
 			drop _al_assertion_syntax
 			

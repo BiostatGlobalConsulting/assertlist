@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 1.25 26Dec2026}{...}
+{* *! version 1.26 28Dec2026}{...}
 {vieweralsosee "[D] assert" "mansection D assert"}{...}
 {viewerjumpto "Syntax" "assertlist_cleanup##syntax"}{...}
 {viewerjumpto "Description" "assertlist_cleanup##description"}{...}
@@ -38,6 +38,10 @@
 	   
 {pstd} Other sheets in the workbook, which {cmd:assertlist} did not make, are not changed. If you added your own columns, such as notes, to the right of the columns on a sheet, 
 they keep their names. {p_end}
+
+{pstd} {bf:A column for notes.} {cmd:assertlist_cleanup} adds an empty column named {bf:Note} on the right of each {it:fix} sheet, where the reviewer can type anything about the row.
+{help assertlist_replace##notes:assertlist_replace} puts the notes in the .do file as comments. No column is added if the sheet already has one named Note or Notes, in upper or
+lower case. {p_end}
 
 {pstd} The dataset in memory is not changed. {p_end}
 
@@ -112,6 +116,8 @@ In files cleaned before version 1.21, {it:Assertion Syntax} is named {it:Asserti
 {pmore2} 9. {bf:_al_idlist}:	--->	{it: Variables Provided in IDLIST Option} {p_end}
 {pmore2} 10. {bf:_al_list}:	--->	{it: Variables Provided in LIST Option} {p_end}
 {pmore2} 11. {bf:_al_checklist}:	--->	{it: Variables Provided in CHECKLIST Option} {p_end}
+{pmore2} 12. {bf:_al_number_reviewed}:	--->	{it: Of Those That Failed, Number Not Listed Because Reviewed Earlier} {p_end}
+{pmore2} {bf:NOTE: Column 12 is only present if {help assertlist##reviewed:REVIEWED} was specified.} {p_end}
 
 {pmore} Reference {help assertlist##assertlist_summary:ASSERTLIST_SUMMARY} for column value details. {p_end}
 
@@ -142,6 +148,7 @@ In files cleaned before version 1.21, {it:Assertion Syntax} is named {it:Asserti
 {pmore3} b. {bf:_al_var_type_#}:	--->	{it:Value type of Variable #} {p_end}
 {pmore3} c. {bf:_al_original_var_#}:	--->	{it:Current Value of Variable #} {p_end}
 {pmore3} d. {bf:_al_correct_var_#}:	--->	{it:Blank Space for User to Provide Correct Value of Variable #} {p_end}
+{pmore2} 8. {bf:Note} is a new column. {p_end}
           
 {pmore} Reference {help assertlist##fix:FIX} for column value details. {p_end}
 
@@ -202,8 +209,8 @@ corrections. {p_end}
 {title:Names used by the program}
 
 {pstd} If you specify {help assertlist_cleanup##format:FORMAT}, {cmd:assertlist_cleanup} leaves these Mata objects behind when it ends: 
-{cmd:al_b}, {cmd:bold_font}, {cmd:assertlist_header}, {cmd:format_width_#}, {cmd:format_hide_#}, {cmd:format_highlight}, {cmd:format_highlight_text}
-and {cmd:format_review}. 
+{cmd:al_b}, {cmd:bold_font}, {cmd:assertlist_header}, {cmd:format_width_#}, {cmd:format_hide_#}, {cmd:format_highlight}, {cmd:format_highlight_text},
+{cmd:format_review} and {cmd:format_note}. 
 The object {cmd:al_b} holds the open Excel workbook and the others hold numbers for its fonts and formats. 
 If you have Mata objects with these names, they are replaced. The # is a number, and there may be several. {cmd:mata clear} removes them, along with your own Mata objects. The 
 program does not use any global macros. {p_end}

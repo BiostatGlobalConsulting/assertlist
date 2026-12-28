@@ -3,14 +3,15 @@
 *
 * 2021-03-31  First version, using Stata's auto dataset
 * 2026-12-22  Rewritten by Claude for D Rhoda
+* 2026-12-28  Added the column Note to Part 4, and Part 9 about REVIEWED
 *
 * Requires Stata 16 or later.
 *
 * BEFORE YOU RUN THIS: use -cd- to move to an empty folder. The demo writes several files there.
 * All of their names begin with al_demo.
 *
-* Parts 1 to 7 use Stata's auto dataset. Part 8 uses a small invented survey dataset to show
-* ID codes with leading zeros, IDs made of two variables, and dates.
+* Parts 1 to 7 use Stata's auto dataset. Parts 8 and 9 use a small invented survey dataset to
+* show ID codes with leading zeros, IDs made of two variables, dates, and data that arrive twice.
 * Run the parts in order the first time, because some parts use files from earlier parts.
 *
 *   Part 0  Remove old files
@@ -22,6 +23,7 @@
 *   Part 6  One list of every row that needs attention
 *   Part 7  What the programs refuse to do
 *   Part 8  Survey data: ID codes and dates
+*   Part 9  Data that are delivered more than once
 
 version 16
 clear all
@@ -162,7 +164,8 @@ assertlist price < 16000, excel(al_demo_part4) sheet(checks) fix format ///
 assertlist weight > 3000 if length > 200, excel(al_demo_part4) sheet(checks) fix format ///
 	idlist(make) checklist(weight length) tag(Long cars should weigh over 3000 pounds)
 
-* Step 2. Clean up a copy of the workbook, and sort it by make
+* Step 2. Clean up a copy of the workbook, and sort it by make. This also adds an empty column
+* named Note on the right, where the reviewer can type anything about the row.
 assertlist_cleanup, excel(al_demo_part4) name(al_demo_part4_clean) format idsort
 
 * Step 3. Someone looks up the right values and types them in the yellow cells.
@@ -174,6 +177,7 @@ putexcel set al_demo_part4_clean.xlsx, modify sheet(checks_fix)
 putexcel K2 = 22		// mpg
 putexcel K3 = 4749		// price
 putexcel K4 = 3210		// weight
+putexcel P4 = "Two digits had changed places"	// Note
 putexcel close
 
 * Step 4. Turn the corrections into a do-file. Nothing in the data changes yet.
@@ -185,7 +189,7 @@ assertlist_replace, excel(al_demo_part4_clean) dofile(al_demo_part4_corrections)
 	reviewer(A. Reviewer) date(2026-12-22) comments(Values compared with the original auto dataset)
 
 * Step 5. Read the do-file before you run it. Each correction is listed with the assertion
-* that led to it.
+* that led to it. The note is right above the correction of the Pont. Grand Prix.
 type al_demo_part4_corrections.do
 
 * Step 6. Run it. The corrected data are now in memory.
@@ -391,6 +395,72 @@ assertlist_replace, excel(al_demo_part8) dofile(al_demo_part8_corrections) ///
 type al_demo_part8_corrections.do
 do al_demo_part8_corrections.do
 list, noobs sepby(hhid)
+
+********************************************************************************
+* Part 9. Data that are delivered more than once
+********************************************************************************
+* In many surveys the data arrive several times, with more children each time. A value that was
+* reviewed once should not have to be reviewed again, unless it changes.
+use al_demo_survey, clear
+
+* ROUND 1. The first dose was due at 42 days of age. List the children who were older.
+assertlist penta1 - dob <= 42 if !missing(penta1, dob), excel(al_demo_part9_round1) sheet(late) ///
+	fix format idlist(hhid line) checklist(dob penta1) tag(First dose after 42 days of age)
+assertlist_cleanup, excel(al_demo_part9_round1) format
+
+* The reviewer types the results in Excel. Column H is for OK or UNABLE, and column Q is Note.
+putexcel set al_demo_part9_round1.xlsx, modify sheet(late_fix)
+putexcel H2 = "OK"
+putexcel Q2 = "Both dates match the card"
+putexcel H3 = "UNABLE"
+putexcel Q3 = "Nobody was at home on two visits"
+putexcel H4 = "OK"
+putexcel close
+
+* The do-file from assertlist_replace lists these rows and their notes in comments
+assertlist_replace, excel(al_demo_part9_round1) dofile(al_demo_part9_round1) ///
+	dataset1(al_demo_survey) dataset2(al_demo_survey_round1)
+type al_demo_part9_round1.do
+
+* ROUND 2. The second delivery has one more child. Also, one date of birth is different now:
+* the child in household 0128.
+use al_demo_survey, clear
+set obs 7
+replace hhid 	= "0135" 			in 7
+replace line 	= 3 				in 7
+replace district = "South" 			in 7
+replace dob 	= td(12mar2025) 	in 7
+replace penta1 	= td(30apr2025) 	in 7
+replace penta2 	= td(30may2025) 	in 7
+replace dob 	= td(01mar2025) 	if hhid == "0128"
+save al_demo_survey_round2, replace
+
+* REVIEWED names the earlier workbook. Children who were marked OK or UNABLE there are not listed
+* again if the assertion, the IDs and the values are the same. So two of the three children from
+* round 1 are left out. The child in household 0128 is listed again, because a value changed.
+assertlist penta1 - dob <= 42 if !missing(penta1, dob), excel(al_demo_part9_round2) sheet(late) ///
+	fix format idlist(hhid line) checklist(dob penta1) tag(First dose after 42 days of age) ///
+	reviewed(al_demo_part9_round1)
+
+* On the summary sheet, _al_number_failed counts every child who does not meet the assertion.
+* _al_number_reviewed says how many of those are not listed because they were reviewed earlier.
+preserve
+import excel using al_demo_part9_round2.xlsx, sheet(Assertlist_Summary) firstrow clear
+list _al_total _al_number_passed _al_number_failed _al_number_reviewed, noobs abbreviate(20)
+import excel using al_demo_part9_round2.xlsx, sheet(late_fix) firstrow clear
+list hhid line _al_original_var_1 _al_original_var_2, noobs abbreviate(20)
+restore
+
+* ROUND 3. Name the workbooks from ALL earlier rounds, because the children who were left out of
+* round 2 are not in that workbook. Suppose both children in round 2 were marked OK. If the data
+* are the same in round 3, nobody is listed.
+putexcel set al_demo_part9_round2.xlsx, modify sheet(late_fix)
+putexcel H2 = "OK"
+putexcel H3 = "OK"
+putexcel close
+assertlist penta1 - dob <= 42 if !missing(penta1, dob), excel(al_demo_part9_round3) sheet(late) ///
+	fix format idlist(hhid line) checklist(dob penta1) tag(First dose after 42 days of age) ///
+	reviewed(al_demo_part9_round1 al_demo_part9_round2)
 
 * See the help files for details:
 *   help assertlist

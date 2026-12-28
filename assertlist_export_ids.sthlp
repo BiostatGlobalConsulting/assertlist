@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 1.12 26Dec2026}{...}
+{* *! version 1.13 28Dec2026}{...}
 {vieweralsosee "[D] assert" "mansection D assert"}{...}
 {viewerjumpto "Syntax" "assertlist_export_ids##syntax"}{...}
 {viewerjumpto "Description" "assertlist_export_ids##description"}{...}
@@ -15,7 +15,7 @@ assertions it failed.
 {marker syntax}{...}
 {title:Syntax}
 {p 8 16 2}
-{opt assertlist_export_ids}{cmd:,}   {it:{help assertlist_export_ids##excel:EXCEL}}(string) [{it:{help assertlist_export_ids##format:FORMAT}}]
+{opt assertlist_export_ids}{cmd:,}   {it:{help assertlist_export_ids##excel:EXCEL}}(string) [{it:{help assertlist_export_ids##format:FORMAT}} {it:{help assertlist_export_ids##listsheet:LISTSHEET}}]
 {p_end}
 
 {synoptline}
@@ -63,6 +63,11 @@ It may be run again on the same file; the tab is replaced. If no assertion faile
 {pstd} {bf:FORMAT} - {cmd:assertlist_export_ids} defaults to unformatted columns. 
 When {cmd:format} is specified the file will be formatted with text, color and width options making the spreadsheet easy for the user to read.
 Leave {cmd:format} out if the file is large: the program runs faster and avoids Excel formatting errors. {p_end}
+
+{marker listsheet}
+{pstd} {bf:LISTSHEET} - Adds the name of the sheet that lists the failed assertion, in square brackets, after the {help assertlist##tag:TAG} or the syntax of the assertion. 
+For example, {it:1 : MPG seems very high} becomes {it:1 : MPG seems very high [mpg_fix]}. 
+A reviewer who wants to correct a value then knows which sheet to open. This helps most if the workbook has many sheets. {p_end}
 
 {title:Output}
 
@@ -114,6 +119,9 @@ have the wrong ending, such as 111st. The results are not affected. {p_end}
 
 {pstd} Add a tab with one row for each car that failed any of them. The VW Diesel failed two. {p_end}
 {phang2}{cmd:. assertlist_export_ids, excel(auto_ids) format}{p_end}
+
+{pstd} Make the tab again, with the name of the sheet after each tag {p_end}
+{phang2}{cmd:. assertlist_export_ids, excel(auto_ids) format listsheet}{p_end}
 
 {marker names}{...}
 {title:Names used by the program}
