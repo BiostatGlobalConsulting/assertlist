@@ -1,4 +1,4 @@
-*! assertlist version 2.30 - Mary Kay Trimner & Dale Rhoda - 2026-12-26
+*! assertlist version 2.31 - Mary Kay Trimner & Dale Rhoda - 2026-12-28
 *******************************************************************************
 * Change log
 * 				Updated
@@ -113,6 +113,10 @@
 *											that types corrections in these cells with putexcel. For example, J2 is now K2
 *											Sheets made by an earlier version keep their columns when more output is added
 * 2026-12-26	2.30	Claude for D Rhoda	A variable whose name only begins with _al_obs_number no longer stops the program
+* 2026-12-28	2.31	Claude for D Rhoda	New option REVIEWED names earlier workbooks. A row that was marked OK or UNABLE there is not
+*											listed again if the assertion, the IDs and the values are the same. The summary sheet has a new
+*											column with the number of these rows, _al_number_reviewed, if REVIEWED is specified
+*											Exit if the assertion uses returned results: r(), e() or s(). Before, it could list the wrong rows
 *******************************************************************************
 *
 * Contact Dale Rhoda (Dale.Rhoda@biostatglobal.com) with comments & suggestions.
@@ -121,7 +125,18 @@ program assertlist
 	version 16
 	syntax anything(name=assertion equalok everything) [, KEEP(varlist) ///
 	       LIST(varlist) IDlist(varlist) CHECKlist(varlist) TAG(string) ///
-		   EXCEL(string asis) SHEET(string asis) FIX FORMAT SIMPLIFY]
+		   EXCEL(string asis) SHEET(string asis) FIX FORMAT SIMPLIFY REVIEWED(string asis)]
+	
+	* Assertions are about variables. The commands below change r(), e() and s() before the
+	* assertion is evaluated, so the wrong rows could be listed
+	mata: assertlist_returned(st_local("assertion"))
+	if "`returned'" != "" {
+		noi di as error "Assertlist error: ASSERTION cannot use returned results, such as `returned')."
+		noi di as error "Save the value first and use what you saved, such as: local limit = r(mean)"
+		noi di as error "See Limitations in help assertlist."
+		noi di as error "Exiting program"
+		exit 99
+	}
 	
 	
 	preserve
@@ -188,6 +203,21 @@ program assertlist
 		* Save changes to tempfile
 		save "`hold'", replace
 		
+		* Find the rows that were reviewed earlier. _al_asrt is 2 for these rows
+		if `"`reviewed'"' != "" {
+			noi skip_reviewed, hold(`hold') idlist(`idlist') checklist(`checklist') reviewed(`reviewed')
+			local passreviewed reviewed
+			
+			* With EXCEL, the program that writes the summary sheet shows this message
+			count if _al_asrt == 2
+			local num_reviewed = r(N)
+			count if inlist(_al_asrt, 0, 2)
+			if "`excel'" == "" & `num_reviewed' > 0 {
+				reviewed_message `r(N)' `num_reviewed'
+				noi di as text "`message'"
+			}
+		}
+		
 		* If EXCEL is specified write the excel summary
 		* to show how many passed, failed and were included in assertion
 		if "`excel'"!="" {
@@ -198,7 +228,7 @@ program assertlist
 			if "`sheetmessage'" != "" local passthroughoptions `passthroughoptions' sheetmsg(`sheetmessage')
 			
 			noi write_xl_summary, assertion(`assertion') excel(`excel') ///
-			hold(`hold') summaryexists(`summaryexists') sheet(`sheet') `passthroughoptions' `format' `simplify'
+			hold(`hold') summaryexists(`summaryexists') sheet(`sheet') `passthroughoptions' `format' `simplify' `passreviewed'
 		}
 		
 		* If there were lines that failed the assertion, complete the below steps
@@ -254,6 +284,210 @@ program assertion_rows
 	syntax anything(equalok) [if] [in]
 	c_local rowsif `"`if'"'
 	c_local rowsin `in'
+
+end
+
+********************************************************************************
+********************************************************************************
+******			Message if rows are left out because of REVIEWED			 *****
+********************************************************************************
+********************************************************************************
+* Puts the text in local `message' in the calling program. It is short, so it fits on one line of a log
+program define reviewed_message
+
+	args failed reviewed
+	
+	local s = cond(`failed' == 1, "", "s")
+	local are = cond(`reviewed' == 1, "is", "are")
+	c_local message "`failed' observation`s' failed the assertion; `reviewed' reviewed earlier `are' not listed."
+
+end
+
+********************************************************************************
+********************************************************************************
+******					Find rows that were reviewed earlier					 *****
+********************************************************************************
+********************************************************************************
+* REVIEWED has the names of one or more workbooks. A row that failed is not listed again if a FIX
+* sheet there has a row with OK or UNABLE, no correction, and the same assertion, IDs and values.
+* The values are those of the CHECKLIST variables, and of the LIST variables that are in the assertion.
+* If anything differs, or cannot be compared, the row is listed.
+* Sets _al_asrt to 2 for the rows that are not listed
+
+program define skip_reviewed
+
+	syntax, HOLD(string asis) IDLIST(varlist) REVIEWED(string asis) [CHECKLIST(varlist)]
+	
+	qui {
+		* Row numbers can change from one dataset to the next, so they cannot be used to find the row
+		local obsvar _al_obs_number
+		local ids : list idlist - obsvar
+		if "`ids'" == "" {
+			noi di as error "Assertlist error: You must specify the IDLIST option with the REVIEWED option."
+			noi di as error "Exiting program"
+			exit 99
+		}
+		
+		* Check all of the files before anything is written
+		local f 0
+		gettoken file reviewed : reviewed
+		while `"`file'"' != "" {
+			if lower(substr(`"`file'"',-5,.)) == ".xlsx" local file = substr(`"`file'"',1,length(`"`file'"')-5)
+			capture import excel using `"`file'.xlsx"', describe
+			if _rc != 0 {
+				noi di as error `"Assertlist error: The file in option REVIEWED does not exist or cannot be read: `file'.xlsx"'
+				noi di as error "If the name of a file has spaces, put it in quotation marks."
+				noi di as error "Exiting program"
+				exit 99
+			}
+			local ++f
+			local file`f' `"`file'"'
+			local sheets`f' = r(N_worksheet)
+			forvalues s = 1/`sheets`f'' {
+				local sheet`f'_`s' `"`r(worksheet_`s')'"'
+			}
+			gettoken file reviewed : reviewed
+		}
+		
+		* If two rows of the dataset have the same IDs, it is not certain which one was reviewed.
+		* Excel stores no more than 16 digits of an ID
+		use "`hold'", clear
+		tempvar certain
+		bysort `ids' (_al_obs_number): gen byte `certain' = _N == 1
+		foreach v in `ids' {
+			capture confirm numeric variable `v'
+			if _rc == 0 replace `certain' = 0 if abs(`v') >= 1e16 & !missing(`v')
+		}
+		sort _al_obs_number
+		count if _al_asrt == 0 & `certain' == 0
+		if r(N) > 0 noi di as text "`r(N)' observation(s) that failed the assertion are listed even if they were reviewed earlier, because IDLIST does not identify them uniquely."
+		
+		tempname old now
+		tempvar match
+		tempfile book
+		forvalues i = 1/`f' {
+			local marked 0
+			forvalues s = 1/`sheets`i'' {
+				if lower(substr(`"`sheet`i'_`s''"',-4,.)) != "_fix" continue
+				
+				capture frame drop `old'
+				frame create `old'
+				local usable 0
+				frame `old' {
+					capture import excel using `"`file`i''.xlsx"', sheet(`"`sheet`i'_`s''"') firstrow clear allstring
+					if _rc == 0 & c(k) > 0 {
+						reviewed_names
+						if "`oldids'" != "" local usable 1
+					}
+					
+					* Keep the rows that were reviewed and have no correction
+					if `usable' == 1 {
+						keep if inlist(ustrupper(ustrtrim(_al_entry)),"OK","UNABLE")
+						foreach v of varlist _al_correct_var_* {
+							drop if ustrtrim(`v') != ""
+						}
+						local marked = `marked' + _N
+						mata: assertlist_same_assertion("`hold'")
+						if _N == 0 | !`: list ids === oldids' local usable 0
+					}
+				}
+				if `usable' == 0 continue
+				
+				* Values to compare: the variables that were checked, and those in LIST that are
+				* in the assertion or in CHECKLIST now
+				local compare
+				frame `old' {
+					foreach v of varlist _al_var_* {
+						levelsof `v', local(names) clean
+						local compare `compare' `names'
+					}
+				}
+				local listed
+				foreach v in `oldlist' {
+					if ustrregexm(_al_assertion_syntax[1],"\b`v'\b") | `: list v in checklist' local listed `listed' `v'
+				}
+				local compare `compare' `listed'
+				local compare : list uniq compare
+				
+				* A variable that is not in the dataset now cannot be compared
+				local numeric
+				local found
+				foreach v in `compare' {
+					capture confirm variable `v', exact
+					if _rc != 0 continue
+					local found `found' `v'
+					capture confirm numeric variable `v'
+					local numeric `numeric' `=_rc == 0'
+				}
+				
+				* Write the values of today to a workbook and read them again, so that they are
+				* changed in the same way as those in the earlier workbook
+				capture frame drop `now'
+				frame put _al_obs_number `ids' `found' if _al_asrt == 0 & `certain' == 1, into(`now')
+				frame `now': local rows = _N
+				if `rows' == 0 continue
+				frame `now' {
+					times_to_text
+					order _al_obs_number `ids'
+					export excel using "`book'.xlsx", replace firstrow(var) nolabel datestring("%tdDD/Mon/CCYY")
+					import excel using "`book'.xlsx", firstrow clear allstring
+					gen byte `match' = 0
+					mata: assertlist_find_reviewed("`old'", "`ids'", "`found'", "`numeric'", "`listed'", "`checklist'", "`match'")
+					keep if `match'
+				}
+				mata: assertlist_mark_reviewed("`now'")
+			}
+			if `marked' == 0 noi di as text `"`file`i''.xlsx has no rows marked OK or UNABLE that can be used."'
+		}
+		capture erase "`book'.xlsx"
+		foreach v in `old' `now' {
+			capture frame drop `v'
+		}
+		drop `certain'
+		save "`hold'", replace
+	}
+end
+
+* Name the columns of a FIX sheet as assertlist did, also if it has been through assertlist_cleanup.
+* Returns the ID variables in local OLDIDS, and the LIST variables in local OLDLIST.
+* OLDIDS is empty if the sheet cannot be used
+
+program define reviewed_names
+
+	c_local oldids
+	c_local oldlist
+	local ids
+	local list
+	local part ids
+	foreach v of varlist * {
+		local label : variable label `v'
+		local name
+		if inlist("`label'","_al_check_sequence","Assertion Sequence Number") 				local name _al_check_sequence
+		if inlist("`label'","_al_num_var_checked","Number of Variables Checked in Assertion") local name _al_num_var_checked
+		if inlist("`label'","_al_obs_number","Observation Number in Dataset") 				local name _al_obs_number
+		if inlist("`label'","_al_assertion_syntax","Assertion Syntax") 						local name _al_assertion_syntax
+		if inlist("`label'","_al_tag","User Specified Additional Information") 				local name _al_tag
+		if strpos("`label'","_al_review_") == 1 | strpos("`label'","If Not Corrected: ") == 1 	local name _al_entry
+		if strpos("`label'","_al_correct_var_") == 1 											local name `label'
+		if strpos("`label'","Blank Space for User ") == 1 									local name _al_correct_var_`=word("`label'",-1)'
+		if strpos("`label'","_al_original_var_") == 1 										local name `label'
+		if strpos("`label'","Current Value of Variable ") == 1 								local name _al_original_var_`=word("`label'",5)'
+		if strpos("`label'","Value type of Variable ") == 1 | strpos("`label'","_al_var_type_") == 1 	local name _al_type_`v'
+		else if strpos("`label'","_al_var_") == 1 												local name `label'
+		if strpos("`label'","Name of Variable ") == 1 										local name _al_var_`=word("`label'",4)'
+		
+		if "`name'" == "_al_assertion_syntax" local part list
+		if "`name'" == "_al_entry" local part values
+		if "`name'" == "" & "`part'" == "ids" local ids `ids' `v'
+		if "`name'" == "" & "`part'" == "list" local list `list' `v'
+		if "`name'" != "" & "`name'" != "`v'" rename `v' `name'
+	}
+	foreach v in _al_check_sequence _al_assertion_syntax _al_entry _al_var_1 _al_original_var_1 _al_correct_var_1 {
+		capture confirm variable `v', exact
+		if _rc != 0 exit
+	}
+	c_local oldids `ids'
+	c_local oldlist `list'
 
 end
 
@@ -664,7 +898,7 @@ program define write_xl_summary
 
 	syntax, ASSERTION(string asis) EXCEL(string asis) HOLD(string asis) ///	
 			SUMMARYexists(int) SHEET(string asis) ///
-			[IDLIST(varlist) KEEP(varlist) CHECKLIST(varlist) SHEETMSG(string asis) FORMAT SIMPLIFY] 
+			[IDLIST(varlist) KEEP(varlist) CHECKLIST(varlist) SHEETMSG(string asis) FORMAT SIMPLIFY REVIEWED] 
 
 	qui {
 		* Write Summary tab...
@@ -692,11 +926,31 @@ program define write_xl_summary
 		count if _al_asrt == 0
 		local num_fail = r(N)
 		
+		* These failed, too, but are not listed because they were reviewed earlier
+		count if _al_asrt == 2
+		local num_reviewed = r(N)
+		
 		if "`idlist'" == "_al_obs_number" local idlist2 `idlist'
 		else local idlist2 =subinstr("`idlist'","_al_obs_number","",.)
 
 		* Determine if all observations passed the assertion
-		if `num_fail' == 0 {
+		if `num_reviewed' > 0 {
+			local all_fail = `num_fail' + `num_reviewed'
+			reviewed_message `all_fail' `num_reviewed'
+			local message2
+			if `num_fail' > 0 {
+				noi di "`sheetmsg'${AL_SEQ}"
+				local message2 " See appropriate tab for the others."
+				local othersheet `sheet'
+			}
+			noi di as text "`message'"
+			if `num_fail' > 0 noi di as text "See tab `sheet' for the others."
+			
+			post `handle' ($AL_SEQ) (`"`assertion'"') ("`=_al_tag'") ///
+				(`=`passed' + `all_fail'') (`passed') (`all_fail') ///
+				("`message'`message2'") ("`othersheet'") ("`idlist2'") ("`keep'") ("`checklist'")
+		}
+		else if `num_fail' == 0 {
 			noi di as text "All observations passed the assertion."
 			
 				
@@ -744,6 +998,9 @@ program define write_xl_summary
 		if `summaryexists'==0 export excel using "`excel'.xlsx", sheet("Assertlist_Summary") ///
 						sheetreplace cell(A1) firstrow(variable)
 						
+		* The number of rows that were reviewed earlier goes to the right of the other columns
+		if "`reviewed'" != "" mata: assertlist_reviewed_count("`excel'.xlsx", `=$AL_SEQ+1', `num_reviewed')
+		
 		* Format Summary Page
 		if "`format'" != "" format_sheet, excel(`excel') sheet(Assertlist_Summary) `simplify'
 	}	
@@ -760,8 +1017,8 @@ program define trimdown
 	syntax ,  KEEP(varlist) HOLD(string asis) IDlist(varlist)
 	
 	qui {
-		* Drop if passed assertion...
-		drop if inlist(_al_asrt,1,.)
+		* Drop if passed assertion, or if reviewed earlier (2)...
+		drop if inlist(_al_asrt,1,2,.)
 
 		* Only keep the variables needed for output
 		keep `keep' _al_assertion_syntax _al_tag _al_check_sequence 
@@ -1199,5 +1456,166 @@ void assertlist_dates(class xl scalar b, real scalar col)
 		if (number[i] < 1) b.put_string(i, col, strofreal(x, "%tcHH:MM:SS"))
 		else b.put_string(i, col, strofreal(x, (mod(x, 86400000) == 0 ? "%tcDD/Mon/CCYY" : "%tcDD/Mon/CCYY_HH:MM:SS")))
 	}
+}
+end
+
+********************************************************************************
+********************************************************************************
+******			Compare rows with those that were reviewed earlier			 *****
+********************************************************************************
+********************************************************************************
+version 16
+mata:
+// Leave the beginning of the first returned result, such as r(mean, in local RETURNED, or leave it empty.
+// Text in quotation marks does not count, and neither do functions such as floor() and cos()
+void assertlist_returned(string scalar assertion)
+{
+	string scalar	code
+
+	code = ustrregexra(assertion, char(96) + char(34) + ".*?" + char(34) + char(39), " ")
+	code = ustrregexra(code, char(34) + "[^" + char(34) + "]*" + char(34), " ")
+	st_local("returned", ustrregexm(code, "(?<![\w.])[res]\s*\([^()]*") ? ustrregexs(0) : "")
+}
+
+// Keep the rows with the assertion that is in the dataset now. The data in memory are the earlier sheet
+void assertlist_same_assertion(string scalar hold)
+{
+	string scalar		current, now, assertion
+	string colvector	earlier
+
+	current = st_framecurrent()
+	now = st_tempname()
+	stata("frame create " + now)
+	st_framecurrent(now)
+	stata("use _al_assertion_syntax in 1 using " + char(34) + hold + char(34), 1)
+	assertion = st_sdata(1, 1)
+	st_framecurrent(current)
+	stata("frame drop " + now)
+	if (st_nobs() == 0) return
+	earlier = st_sdata(., "_al_assertion_syntax")
+	st_keepobsif(earlier :== assertion)
+}
+
+// 1 if two values are the same. Both are text, as they are shown in a workbook.
+// The difference between float and double, such as 0.1 stored as each, is not a change in a value,
+// and neither is a difference after the 14th digit. Whole numbers must be equal
+real scalar assertlist_same_value(string scalar earlier, string scalar now, real scalar isnumber)
+{
+	real scalar	x, y
+
+	if (earlier == now) return(1)
+	if (!isnumber) return(0)
+	// With set dp comma, 1.5 is shown as 1,5
+	x = strtoreal(subinstr(earlier, ",", "."))
+	y = strtoreal(subinstr(now, ",", "."))
+	if (x >= . | y >= .) return(0)
+	if (x == y) return(1)
+	if (x == floor(x) & y == floor(y)) return(0)
+	if (reldif(x, y) < 1e-14) return(1)
+	return(floatround(x) == floatround(y) & (reldif(x, floatround(x)) < 1e-14 | reldif(y, floatround(y)) < 1e-14))
+}
+
+// Set MATCH to 1 for each row that was reviewed earlier. The data in memory are the values now
+void assertlist_find_reviewed(string scalar oldframe, string scalar ids, string scalar found, string scalar whichnumeric,
+	string scalar listed, string scalar checklist, string scalar match)
+{
+	string scalar		current, sep
+	string matrix		oldid, oldname, oldvalue, oldlist, nowid, nowvalue
+	string colvector	oldkey, nowkey
+	string rowvector	names, list, check, compared
+	real rowvector		isnumber, hits
+	real scalar			i, j, k, n, col, same
+	transmorphic		A
+
+	names = tokens(found)
+	isnumber = strtoreal(tokens(whichnumeric))
+	list = tokens(listed)
+	check = tokens(checklist)
+	sep = char(1)
+
+	current = st_framecurrent()
+	st_framecurrent(oldframe)
+	n = 0
+	while (_st_varindex("_al_original_var_" + strofreal(n+1)) < .) n++
+	oldid = st_sdata(., tokens(ids))
+	oldname = st_sdata(., "_al_var_" :+ strofreal(1..n))
+	oldvalue = st_sdata(., "_al_original_var_" :+ strofreal(1..n))
+	if (cols(list) > 0) oldlist = st_sdata(., list)
+	st_framecurrent(current)
+	
+	nowid = st_sdata(., tokens(ids))
+	if (cols(names) > 0) nowvalue = st_sdata(., names)
+	
+	oldkey = oldid[,1]
+	nowkey = nowid[,1]
+	for (k = 2; k <= cols(oldid); k++) {
+		oldkey = oldkey :+ sep :+ oldid[,k]
+		nowkey = nowkey :+ sep :+ nowid[,k]
+	}
+	A = asarray_create()
+	asarray_notfound(A, J(1, 0, .))
+	for (j = 1; j <= rows(oldkey); j++) asarray(A, oldkey[j], (asarray(A, oldkey[j]), j))
+	
+	for (i = 1; i <= rows(nowkey); i++) {
+		hits = asarray(A, nowkey[i])
+		for (j = 1; j <= cols(hits); j++) {
+			same = 1
+			compared = J(1, 0, "")
+			for (k = 1; k <= n + cols(list) & same; k++) {
+				if (k <= n) compared = compared, oldname[hits[j],k]
+				else compared = compared, list[k-n]
+				if (compared[k] == "") continue
+				col = assertlist_position(compared[k], names)
+				if (col == 0) same = 0
+				else same = assertlist_same_value((k <= n ? oldvalue[hits[j],k] : oldlist[hits[j],k-n]), nowvalue[i,col], isnumber[col])
+			}
+			// A variable that is checked now must have been shown to the reviewer
+			for (k = 1; k <= cols(check) & same; k++) same = assertlist_position(check[k], compared) > 0
+			if (same) {
+				st_store(i, match, 1)
+				break
+			}
+		}
+	}
+}
+
+real scalar assertlist_position(string scalar name, string rowvector names)
+{
+	real scalar	k
+
+	for (k = 1; k <= cols(names); k++) if (names[k] == name) return(k)
+	return(0)
+}
+
+// Set _al_asrt to 2 for the rows in the frame. The dataset is in the order of _al_obs_number
+void assertlist_mark_reviewed(string scalar nowframe)
+{
+	string scalar	current
+	real colvector	obs
+
+	current = st_framecurrent()
+	st_framecurrent(nowframe)
+	obs = st_nobs() == 0 ? J(0, 1, .) : strtoreal(st_sdata(., "_al_obs_number"))
+	st_framecurrent(current)
+	if (rows(obs) > 0) st_store(obs, "_al_asrt", J(rows(obs), 1, 2))
+}
+
+// Write the number of rows that were reviewed earlier on the summary sheet
+void assertlist_reviewed_count(string scalar file, real scalar row, real scalar number)
+{
+	class xl scalar	b
+	string scalar		name
+	real scalar			col
+
+	name = "_al_number_reviewed"
+	b = xl()
+	b.load_book(file)
+	b.set_mode("open")
+	b.set_sheet("Assertlist_Summary")
+	col = 12
+	while (b.get_string(1, col) != "" & b.get_string(1, col) != name) col++
+	b.put_string(1, col, name)
+	b.put_number(row, col, number)
+	b.close_book()
 }
 end

@@ -1,4 +1,4 @@
-*! assertlist_cleanup version 1.25 - Biostat Global Consulting - 2026-12-26
+*! assertlist_cleanup version 1.26 - Biostat Global Consulting - 2026-12-28
 
 * This program can be used after assertlist to cleanup the column
 * names and make them more user friendly
@@ -85,6 +85,9 @@
 *										The same for a number in a string ID, in a row added by hand
 *										A sheet that has no rows, because someone deleted or emptied them, is not changed. Before, it
 *										stopped the program
+* 2026-12-28	1.26	Claude for D Rhoda	Add a column named Note on the right of each FIX sheet, for comments by the reviewer, unless the
+*										sheet has a column named Note or Notes. assertlist_replace puts the notes in the .do file
+*										New name for the column that assertlist 2.31 adds to the summary sheet with REVIEWED
 *******************************************************************************
 *
 * Contact Dale Rhoda (Dale.Rhoda@biostatglobal.com) with comments & suggestions.
@@ -143,6 +146,7 @@ program define assertlist_cleanup
 			local hide 0
 			local highlight
 			local review
+			local note
 			
 			* Bring in the sheet
 			capture import excel using "`excel'.xlsx", describe
@@ -220,6 +224,8 @@ program define assertlist_cleanup
 				* Remove _al from var names
 				local n 1
 				local lastcolumn 0
+				local hasnote 0
+				local note
 
 				noi di as text "Renaming variables and formatting columns..."
 				foreach v of varlist * {
@@ -227,6 +233,12 @@ program define assertlist_cleanup
 					if "`v'" == "_al_correct_var_1" local highlight highlight(`n')
 					if "`v'" == "_al_review_OK_or_UNABLE" local review review(`n')
 					if substr("`v'",1,4) == "_al_" local lastcolumn `n'
+				
+					* A column for notes that is there already, to the right of the columns that assertlist made
+					if substr("`v'",1,4) != "_al_" & "`highlight'" != "" {
+						if inlist(lower(strtrim(`"`: variable label `v''"')),"note","notes") local hasnote 1
+						if strtrim(`"`: variable label `v''"') == "Note" local note note(`n')
+					}
 					
 					* Rename all the variables
 					assertlist_cleanup_rename, excel(`excel') sheet(`sheet') n(`n') ///
@@ -237,12 +249,20 @@ program define assertlist_cleanup
 					
 					local ++n
 				}
+			
+				* Add a column for notes on the right of a FIX sheet
+				if lower(substr("`sheet'",-4,.)) == "_fix" & "`highlight'" != "" & `hasnote' == 0 {
+					local head`n' Note
+					local skip`n' 0
+					local note note(`n')
+					local ++n
+				}
 				mata: assertlist_cleanup_header("`excel'.xlsx", "`sheet'", `=`n'-1')
 			}
 			
 			* Format header row for each tab
 			if "`format'" != "" assertlist_cleanup_format_header, excel(`excel') sheet(`sheet') ///
-				passthrough(`passthrough') hide(`hide') `simplify' `highlight' `review' lastcolumn(`lastcolumn')
+				passthrough(`passthrough') hide(`hide') `simplify' `highlight' `review' `note' lastcolumn(`lastcolumn')
 		}
 	}
 
@@ -275,6 +295,7 @@ program define assertlist_cleanup_names
 			if "`label'"=="Total Number of Observations Included in Assertion"		local name total
 			if "`label'"=="Number That Passed Assertion"							local name number_passed
 			if "`label'"=="Number That Failed Assertion"							local name number_failed
+			if "`label'"=="Of Those That Failed, Number Not Listed Because Reviewed Earlier"	local name number_reviewed
 			if "`label'"=="Note" & "`sheet'"=="Assertlist_Summary"					local name note1
 			if "`label'"=="Sheet Name That Contains Assertion Output"				local name sheet
 			if "`label'"=="Variables Provided in IDLIST Option"						local name idlist
@@ -442,6 +463,7 @@ syntax  , EXCEL(string asis) SHEET(string asis) N(int) MAX(int) VAR(varlist) ///
 		}	
 		if "`v'"=="_al_number_passed"		local header Number That Passed Assertion
 		if "`v'"=="_al_number_failed"		local header Number That Failed Assertion
+		if "`v'"=="_al_number_reviewed" 	local header Of Those That Failed, Number Not Listed Because Reviewed Earlier
 		if "`v'"=="_al_note1"				local header Note
 		if "`v'"=="_al_sheet"			local header Sheet Name That Contains Assertion Output
 		if "`v'"=="_al_idlist"		local header Variables Provided in IDLIST Option
@@ -497,7 +519,7 @@ end
 
 program define assertlist_cleanup_format_header
 
-	syntax , EXCEL(string asis) SHEET(string asis) PASSTHROUGH(string asis) HIDE(string asis) [SIMPLIFY HIGHLIGHT(integer 0) REVIEW(integer 0) LASTCOLUMN(integer 0)]
+	syntax , EXCEL(string asis) SHEET(string asis) PASSTHROUGH(string asis) HIDE(string asis) [SIMPLIFY HIGHLIGHT(integer 0) REVIEW(integer 0) NOTE(integer 0) LASTCOLUMN(integer 0)]
 	
 	* Format the width of each column
 	* use mata to populate table formatting
@@ -586,6 +608,16 @@ program define assertlist_cleanup_format_header
 			mata: al_b.fmtid_set_text_wrap(format_review, "on")
 			mata: al_b.fmtid_set_horizontal_align(format_review, "left")
 			mata: al_b.set_fmtid((2,`=`r_v'+1'),`review',format_review)
+		}
+		
+		* The column for notes that this program adds has the same kind of title, and is wide
+		if `note' > 0 {
+			mata: al_b.set_fmtid(1,`note',assertlist_header)
+			mata format_note = al_b.add_fmtid()
+			mata: al_b.fmtid_set_text_wrap(format_note, "on")
+			mata: al_b.fmtid_set_column_width(format_note,`note',`note',40)
+			mata: al_b.fmtid_set_horizontal_align(format_note, "left")
+			mata: al_b.set_fmtid((2,`=`r_v'+1'),`note',format_note)
 		}
 		
 		foreach l in `=substr("`hide'",3,.)' {	

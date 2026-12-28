@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 1.13 26Dec2026}{...}
+{* *! version 1.14 28Dec2026}{...}
 {vieweralsosee "[D] assert" "mansection D assert"}{...}
 {viewerjumpto "Syntax" "assertlist_replace##syntax"}{...}
 {viewerjumpto "Description" "assertlist_replace##description"}{...}
@@ -75,7 +75,7 @@ If Excel stored a number for a string variable or a string ID, the .do file has 
 or lower case. OK means that the values were confirmed against the source record. UNABLE means that the source record could not be checked. {p_end}
 
 {phang2} - A row with an entry and no correction gets no replace statement. The .do file lists it in a comment, with the IDs, the assertion, the tag, the entry, and
-the CHECKLIST variables with their current values. {p_end}
+the CHECKLIST variables with their current values. Decimals of {cmd:float} variables are rounded there, and the comment says so, such as {cmd:weight = 175.88 (rounded)}. {p_end}
 {phang2} - If the entry is anything else, it does not count as a review. The .do file reports it, and a message is shown. A correction in the same row is used. {p_end}
 {phang2} - If a row has a correction and also OK or UNABLE, they contradict each other. The replace statement is commented out with the reason. Remove one of the two from the
 workbook and run the program again, or remove the {bf:*} before the statement. {p_end}
@@ -84,7 +84,13 @@ workbook and run the program again, or remove the {bf:*} before the statement. {
 not reviewed. Rows with another entry, or with a correction that is not used, are counted as {it:Needs attention}. These five numbers add up to all the rows that
 {cmd:assertlist} wrote. An observation that failed two assertions has two rows. Rows that you added by hand are counted separately. {p_end}
 
-{pstd} You can add your own columns, such as notes, to the right of the columns on a {it:fix} sheet. {cmd:assertlist_replace} ignores them. {p_end}
+{marker notes}{...}
+{pstd} {bf:Notes.} If a {it:fix} sheet has a column named {bf:Note} or {bf:Notes}, in upper or lower case, to the right of the other columns, the program puts the notes in the .do file.
+A note is a comment that begins with {cmd:* Note:}, right above the replace statement. If the row has two corrections, the note is above each one. The note of a row marked OK or
+UNABLE is with the results of the review. If a row has a note but no entry and no correction, the note is not in the .do file, and the row counts as not reviewed.
+{help assertlist_cleanup} adds a column named {bf:Note}. You can also add it yourself. {p_end}
+
+{pstd} You can add other columns of your own, too. {cmd:assertlist_replace} ignores them. {p_end}
 
 {pstd} You can add a row to a {it:fix} sheet by hand. Fill in the {cmd:IDLIST} variables, the name of the variable and the correct value. 
 If you leave the value type blank, {cmd:assertlist_replace} looks it up in {cmd:DATASET1}. If you do not specify {cmd:DATASET1}, 
@@ -153,7 +159,7 @@ sheets. {p_end}
 
 {pstd} {bf:Notes typed with a number.} If a corrected value for a numeric variable has a parenthesis, as in {it:25 (per mother)}, it 
 goes into the .do file as it is, because it may be a Stata function such as td(06jan2025). The .do file then stops at that line with an 
-error, and the corrections after it are not made. Type only the number, and put the note in a column that you add on the right. {p_end}
+error, and the corrections after it are not made. Type only the number, and put the note in the column {help assertlist_replace##notes:Note}. {p_end}
 
 {pstd} {bf:TRUE and FALSE.} If you type TRUE or FALSE in Excel for a string variable, the corrected value becomes 1 or 0, with a note 
 that begins with {cmd:Check}. Format the cell as text before you type. {p_end}

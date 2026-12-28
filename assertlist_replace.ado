@@ -1,4 +1,4 @@
-*! assertlist_replace version 1.13 - Biostat Global Consulting - 2026-12-26
+*! assertlist_replace version 1.14 - Biostat Global Consulting - 2026-12-28
 * This program can be used after assertlist and assertlist_cleanup to pull the 
 * replace statements from the Excel file and put them in a .do file.
 
@@ -114,6 +114,11 @@
 *										A correction is commented out if DATASET1 has no variable with that name. Before, it stopped the
 *										.do file
 *										The .do file no longer says that information is missing if a correction is not used for another reason
+* 2026-12-28	1.14	Claude for D Rhoda	If a FIX sheet has a column named Note or Notes, in upper or lower case, on the right, the note is
+*										a comment above the correction in the .do file. Notes of rows marked OK or UNABLE are with the
+*										results of the review
+*										There, decimals of float variables are rounded, such as 175.88 (rounded). Before, they were
+*										written as 175.8800048828125
 *******************************************************************************
 *
 * Contact Dale Rhoda (Dale.Rhoda@biostatglobal.com) with comments & suggestions.
@@ -196,7 +201,7 @@ program define assertlist_replace
 		
 		* One observation for each row of the fix sheets, for the results of the review
 		tempname reviews
-		frame create `reviews' str100(sheet) sheetnum long(excelrow) byte(hascolumn byhand ncorrected) strL(entry code ids assertion tag values)
+		frame create `reviews' str100(sheet) sheetnum long(excelrow) byte(hascolumn byhand ncorrected) strL(entry code ids assertion tag values remark)
 
 		* Go through each of the sheets to determine if they are fix
 		local cleanup 0
@@ -1133,6 +1138,7 @@ program assertlist_replace_commands
 						if checknote[`i'] != "" file write replacement (checknote[`i']) _n
 						if note[`i'] != "" file write replacement (note[`i']) _n
 						if "`=corrections[`i']'"!="Cannot make corrections" & missing(assertion) file write replacement "* Replacements made because: <ADD REASON HERE>" _n
+						assertlist_replace_note `i' "* Note: "
 						if "`=corrections[`i']'"!="Cannot make corrections" file write replacement `"`=replacement[`i']'"' _n
 						if "`=corrections[`i']'"=="Cannot make corrections" file write replacement `"* `=replacement[`i']'"' _n
 		
@@ -1171,6 +1177,7 @@ program assertlist_replace_commands
 					file write replacement `"* Sheet: `=sheet[`n']'     Row:`=excelrow[`n']'     Variable Number:`=varnum[`n']'     Varname: `=varname[`n']'"' _n
 					file write replacement `"* Assertion: `=assertion[`n']' 	Tag: `=tag[`n']'	"' _n
 					if checknote[`n'] != "" file write replacement (checknote[`n']) _n
+					assertlist_replace_note `n' "* Note: "
 					file write replacement `"* `=replacement[`n']'"' _n
 					file write replacement " " _n
 				}
@@ -1196,6 +1203,7 @@ end
 * 	code		OK, UNABLE, OTHER (anything else) or empty
 * 	ids			the ID values, written as a condition
 * 	values		the CHECKLIST variables and their current values
+* 	remark		what was typed in a column named Note or Notes
 * The text is for comments in the .do file
 program assertlist_replace_reviews
 
@@ -1226,10 +1234,14 @@ program assertlist_replace_reviews
 			}
 			gen strL _al_x_ids = ""
 			gen strL _al_x_values = ""
+			gen strL _al_x_remark = ""
 			gen byte _al_x_n = 0
 			local hascolumn 0
+			local aftercorrections 0
 			local beforeassertion 1
 			local col 0
+			tempvar short
+			gen strL `short' = ""
 			foreach v of varlist * {
 				local ++col
 				if `col' > `k' continue, break
@@ -1263,24 +1275,33 @@ program assertlist_replace_reviews
 				if strpos("`label'","_al_var_type_") == 1 | strpos("`label'","Value type of Variable") == 1 		local type `text'
 				else if strpos("`label'","_al_var_") == 1 | strpos("`label'","Name of Variable") == 1 			local name `text'
 				if strpos("`label'","_al_original_var_") == 1 | strpos("`label'","Current Value of Variable") == 1 {
+					replace `short' = `text'
+					if "`type'" != "" mata: assertlist_replace_short("`short'", "`type'")
 					replace _al_x_values = _al_x_values + cond(_al_x_values == "", "", ", ") + `name' + ///
-						cond(`text' == "", " is missing", " = " + cond(substr(`type',1,3) == "str", char(34) + `text' + char(34), `text')) if `name' != ""
+						cond(`text' == "", " is missing", " = " + cond(substr(`type',1,3) == "str", char(34) + `text' + char(34), `short')) if `name' != ""
 				}
-				if strpos("`label'","_al_correct_var_") == 1 | strpos("`label'","Blank Space") == 1 replace _al_x_n = _al_x_n + (ustrtrim(`text') != "")
+				if strpos("`label'","_al_correct_var_") == 1 | strpos("`label'","Blank Space") == 1 {
+					replace _al_x_n = _al_x_n + (ustrtrim(`text') != "")
+					local aftercorrections 1
+				}
+				
+				* A column for notes, to the right of the columns that assertlist made
+				if `aftercorrections' == 1 & inlist(lower(strtrim(`"`label'"')),"note","notes") ///
+					replace _al_x_remark = _al_x_remark + cond(_al_x_remark == "" | ustrtrim(`text') == "", "", " / ") + ustrtrim(`text')
 			}
 			
 			gen _al_x_code = cond(inlist(ustrupper(_al_x_entry),"OK","UNABLE"), ustrupper(_al_x_entry), cond(_al_x_entry == "", "", "OTHER"))
 			replace _al_x_ids = "_n == " + _al_x_obs if _al_x_ids == ""
 			
 			* The text goes in comments, so nothing in it may end the comment or hide the lines below it
-			foreach v in entry ids syntax tag values {
+			foreach v in entry ids syntax tag values remark {
 				mata: assertlist_replace_clean("_al_x_`v'")
 			}
 			
 			forvalues i = 1/`=_N' {
 				if _al_x_seq[`i'] != "" | _al_x_n[`i'] > 0 | _al_x_code[`i'] != "" ///
 					frame post `reviews' ("`sheet'") (`sheetnum') (`i'+1) (`hascolumn') (_al_x_seq[`i'] == "") (_al_x_n[`i']) ///
-						(_al_x_entry[`i']) (_al_x_code[`i']) (_al_x_ids[`i']) (_al_x_syntax[`i']) (_al_x_tag[`i']) (_al_x_values[`i'])
+						(_al_x_entry[`i']) (_al_x_code[`i']) (_al_x_ids[`i']) (_al_x_syntax[`i']) (_al_x_tag[`i']) (_al_x_values[`i']) (_al_x_remark[`i'])
 			}
 		}
 		frame drop `work'
@@ -1348,13 +1369,15 @@ program assertlist_replace_count
 		* An entry that is not OK or UNABLE is reported beside the corrected value of its row
 		use "`fixdata'", clear
 		gen strL note = ""
+		gen strL remark = ""
 		if _N > 0 {
 			tempvar link
 			frlink m:1 sheetnum excelrow, frame(`reviews') generate(`link')
-			frget _al_code = code _al_entry = entry, from(`link')
+			frget _al_code = code _al_entry = entry _al_remark = remark, from(`link')
 			replace note = "* Check: The entry " + char(34) + _al_entry + char(34) + " is not OK or UNABLE. The correction is used." ///
 				if _al_code == "OTHER" & corrections == "Make corrections" & conflict != 1
-			drop `link' _al_code _al_entry
+			replace remark = _al_remark
+			drop `link' _al_code _al_entry _al_remark
 		}
 		save "`fixdata'", replace
 		
@@ -1421,9 +1444,30 @@ program assertlist_replace_comments
 				if code[`i'] == "UNABLE" 	file write replacement "*   Entry: UNABLE (source record could not be checked)" _n
 				if code[`i'] == "OTHER" 	file write replacement ("*   Entry: " + entry[`i']) _n
 				if values[`i'] != "" 		file write replacement ("*   " + values[`i']) _n
+				assertlist_replace_note `i' "*   Note: "
 				file write replacement " " _n
 			}
 		}
+	}
+
+end
+
+********************************************************************************
+********************************************************************************
+******						Write a note of the reviewer						 *****
+********************************************************************************
+********************************************************************************
+* ROW is an observation of the data in memory, which has the note in REMARK. A long note is written
+* on more than one line
+program assertlist_replace_note
+
+	args row prefix
+	
+	if remark[`row'] == "" exit
+	mata: assertlist_replace_split(st_sdata(`row', "remark"), 100)
+	forvalues j = 1/`pieces' {
+		file write replacement ("`prefix'" + usubstr(remark[`row'],`start`j'',`length`j'')) _n
+		local prefix "*     "
 	}
 
 end
@@ -1453,6 +1497,28 @@ string scalar assertlist_replace_safe(string scalar original)
 	return(text)
 }
 
+// Where to divide a text into lines of up to WIDTH characters, at spaces if there are any.
+// Leaves locals pieces, start1, length1, start2, length2, ...
+void assertlist_replace_split(string scalar text, real scalar width)
+{
+	real scalar			start, length, k
+
+	start = 1
+	k = 0
+	while (start <= ustrlen(text)) {
+		length = ustrlen(text) - start + 1
+		if (length > width) {
+			length = ustrrpos(usubstr(text, start, width + 1), " ")
+			if (length == 0) length = width
+		}
+		k++
+		st_local("start" + strofreal(k), strofreal(start, "%12.0f"))
+		st_local("length" + strofreal(k), strofreal(length, "%12.0f"))
+		start = start + length
+	}
+	st_local("pieces", strofreal(k))
+}
+
 // The same for each observation of a string variable
 void assertlist_replace_clean(string scalar name)
 {
@@ -1461,6 +1527,31 @@ void assertlist_replace_clean(string scalar name)
 
 	text = st_sdata(., name)
 	for (i = 1; i <= rows(text); i++) text[i] = assertlist_replace_safe(text[i])
+	st_sstore(., name, text)
+}
+
+// Values of float variables, for comments. A float holds about 7 digits, and Excel shows what is stored: 175.88 is
+// 175.8800048828125. Use the shortest number that is the same float, and say that it is rounded
+void assertlist_replace_short(string scalar name, string scalar typevar)
+{
+	string colvector	text, type
+	string scalar		brief
+	real scalar			i, j, x
+
+	text = st_sdata(., name)
+	type = st_sdata(., typevar)
+	for (i = 1; i <= rows(text); i++) {
+		if (strtrim(type[i]) != "float") continue
+		x = strtoreal(subinstr(text[i], ",", "."))
+		if (x >= . | x == trunc(x)) continue
+		for (j = 9; j <= 14; j++) {
+			brief = strtrim(strofreal(x, "%" + strofreal(j) + ".0g"))
+			if (floatround(strtoreal(subinstr(brief, ",", "."))) == floatround(x)) {
+				if (strtoreal(subinstr(brief, ",", ".")) != x) text[i] = brief + " (rounded)"
+				break
+			}
+		}
+	}
 	st_sstore(., name, text)
 }
 
